@@ -457,6 +457,13 @@ export class Match {
       this.timeout(this.deadline)
   }
 
+  /** Current survey for the server's simulated contestant. Player views reveal only earned slots. */
+  questionForComputer(): Readonly<Question> {
+    return this.phase === 'bonus'
+      ? this.bonusCards[this.bonusIndex]
+      : this.activeCard
+  }
+
   /** Release a seat after leave or reconnect expiry. A temporary disconnect still reserves its turn. */
   depart(id: string, now: number) {
     const player = this.player(id)
