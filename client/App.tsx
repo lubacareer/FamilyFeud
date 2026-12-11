@@ -8,7 +8,8 @@ import { sound, unlockAudio } from './sound'
 
 function HowToPlay({ onClose }: { onClose: () => void }) {
   return <Modal title="How to play" onClose={onClose}>
-    <p>Create a room or join a friend using their room code. Two players can start a match.</p>
+    <p>Choose <strong>Play against computer</strong> to start either mode on your own. In Family Battle you captain one family and the computer captains the other.</p>
+    <p>To play with friends, create a room or join with their room code. A group match can start when two players have joined.</p>
     <ModeDescriptions />
     <p>Type an answer and press Enter to submit it. A popular answer reveals its points. Scores count once, twice, then three times across the three rounds.</p>
     <p>In Family Battle, buzz in during the face-off. The winning family can play or pass. After three strikes, the other family gets one guess to steal the bank. The winning family plays Fast Money for a 200-point bonus target.</p>

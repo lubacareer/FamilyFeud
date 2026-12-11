@@ -30,6 +30,7 @@ describe('party screens', () => {
     const html = render(null)
     expect(html).toContain('Create a room')
     expect(html).toContain('Join with a code')
+    expect(html).toContain('Play against computer')
     expect(html).toContain('No open rooms')
   })
 
@@ -48,11 +49,38 @@ describe('party screens', () => {
     expect(render({ ...room, match: { ...round, canGuess: false } })).not.toContain('Your answer')
   })
 
-  it('distinguishes a departed contestant from a disconnected player and shows occupied seats', () => {
+  it('shows occupied seats and keeps a disconnected player visible', () => {
     const players = room.players.map((player, index) => ({ ...player, online: false, departed: index === 1 }))
     const html = render({ ...room, room: { ...room.room, count: 1 }, players, match: round })
-    expect(html).toContain('Left match')
+    expect(html).not.toContain('Ash')
     expect(html).toContain('Reconnecting')
     expect(html).toContain('1/10')
+  })
+
+  it('keeps departed individuals out of the ranked final and side scoreboards', () => {
+    const players = [room.players[0], { ...room.players[1], departed: true }]
+    const html = render({ ...room, room: { ...room.room, mode: 'head-to-head' }, players,
+      match: { ...round, phase: 'finished', scores: { p1: 10, p2: 120 }, winners: ['p1'] } })
+    expect(html).toContain('Jo wins!')
+    expect(html).not.toContain('Ash')
+    expect(html).not.toContain('>120<')
+  })
+
+  it.each(['head-to-head','families'] as const)('shows the computer opponent and game controls in solo %s', mode => {
+    const players = [room.players[0], { ...room.players[1], name: 'Computer', computer: true }]
+    const solo = { ...room, players, room: { ...room.room, mode, solo: true }, match: {
+      ...round, activeId: players[1].id, canGuess: false,
+      scores: mode === 'families' ? round.scores : { p1: 20, p2: 15 },
+    } }
+    const html = render(solo)
+    expect(html).toContain('Computer opponent')
+    expect(html).toContain('Computer is up')
+    expect(html).toContain('Scoreboard')
+    expect(html).not.toContain('Room code')
+    expect(html).not.toContain('Copy invite link')
+    expect(html).not.toContain('Room chat')
+    expect(html).toContain('Leave room')
+    expect(render({ ...solo, match: null })).not.toContain('Join Blue')
+    expect(render({ ...solo, match: { ...solo.match, phase: 'finished' } })).toContain('Play again')
   })
 })

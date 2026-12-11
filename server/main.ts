@@ -7,9 +7,9 @@ import { loadQuestions } from './questions'
 const app = express()
 const http = createServer(app)
 const port = Number(process.env.PORT ?? 3000)
-const host = process.env.HOST ?? '0.0.0.0'
 const production =
   process.argv.includes('--production') || process.env.NODE_ENV === 'production'
+const host = process.env.HOST ?? (production ? '127.0.0.1' : '0.0.0.0')
 const party = attachParty(http, loadQuestions())
 app.disable('x-powered-by')
 app.get('/health', (_req, res) => {

@@ -58,6 +58,8 @@ h1,h2,h3{color:var(--cream)}
 .icon-signal:after{content:'';position:absolute;width:4px;height:4px;background:currentColor;border-radius:50%;box-shadow:0 5px 0 -1px currentColor}
 .icon-chat:before{content:'';width:13px;height:10px;border:1.5px solid currentColor;border-radius:3px}
 .icon-chat:after{content:'';position:absolute;bottom:1px;left:4px;width:4px;height:4px;border-left:1.5px solid currentColor;transform:skew(-30deg)}
+.icon-computer:before{content:'';position:absolute;inset:1px 0 5px;border:2px solid currentColor;border-radius:2px}
+.icon-computer:after{content:'';position:absolute;bottom:1px;width:10px;height:2px;background:currentColor;box-shadow:0 -2px 0 -0.5px currentColor}
 .shell{padding-block:32px 30px}
 .stage-banner{isolation:isolate;position:relative;overflow:hidden;display:flex;align-items:center;min-height:334px;border:1px solid #bd7a3f;border-radius:12px;background:radial-gradient(ellipse at 40% 100%,#864223,transparent 57%),linear-gradient(110deg,#5d1d14,#532014 58%,#ad5f22);box-shadow:0 12px 32px #03071238}
 .stage-banner:after{pointer-events:none;content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 4px #ffc16e12}
@@ -68,6 +70,9 @@ h1,h2,h3{color:var(--cream)}
 .banner-content h1,.waiting-content h2,.final-stage h2{font:700 clamp(3.6rem,6vw,5.35rem)/.98 var(--display);letter-spacing:-.025em;margin:11px 0 13px;color:#fff4d8;text-shadow:0 2px 0 #55200c66}
 .banner-content p,.waiting-content p{max-width:350px;font-size:1.1rem;line-height:1.45;color:#ffead6}
 .banner-content .actions{margin-top:26px;flex-wrap:wrap}
+.lobby-play{margin-top:19px}
+.banner-content .group-play{margin-top:9px;gap:8px}
+.group-play .button{padding:7px 11px;min-height:38px;font-size:.91rem}
 .button{display:inline-flex;justify-content:center;align-items:center;gap:9px;font-weight:700;font-size:.98rem;min-height:44px;padding:9px 17px;text-decoration:none;border:1px solid transparent;transition:background .15s,transform .15s}
 .button:not(:disabled):active,.icon-btn:not(:disabled):active{transform:translateY(1px)}
 .button.gold{color:#342007;background:linear-gradient(#ffd68b,#ffb746);border-color:#fbd18b;box-shadow:inset 0 1px #ffe9ad,0 2px 0 #8a521d}

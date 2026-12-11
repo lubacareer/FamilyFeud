@@ -61,6 +61,7 @@
 .standings{padding:6px 18px;list-style:none}
 .standings li,.bonus-score,.bonus-row{justify-content:space-between;gap:10px;padding:9px 0;overflow-wrap:anywhere}
 .standings li+li,.bonus-row+.bonus-row{border-top:1px solid #35465e}
+.standings small{display:block;color:var(--muted);font-size:.8rem}
 .standings li strong,.bonus-score strong,.bonus-row b{font:700 1.4rem/1 var(--display);color:var(--gold)}
 .bonus-results{border:1px solid #54647b;border-radius:6px;background:#182638;padding:5px 13px}
 .bonus-row p{font-size:.93rem;color:var(--muted);margin-top:4px}.bonus-row p span{color:#8495a8}

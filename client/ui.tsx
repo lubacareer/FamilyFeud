@@ -4,7 +4,7 @@ import type { Mode, Team } from '../shared/protocol'
 export const modeNames: Record<Mode, string> = { 'head-to-head': 'Head to Head', families: 'Family Battle' }
 export const teamNames: Record<Team, string> = { gold: 'Gold', blue: 'Blue' }
 
-type IconName = 'signal' | 'people' | 'bolt' | 'volume' | 'mute' | 'plus' | 'arrow' | 'key' | 'rooms' | 'book' | 'close' | 'chat' | 'trophy'
+type IconName = 'signal' | 'people' | 'bolt' | 'volume' | 'mute' | 'plus' | 'arrow' | 'key' | 'rooms' | 'book' | 'close' | 'chat' | 'trophy' | 'computer'
 const symbols: Partial<Record<IconName, string>> = { bolt: 'ϟ', plus: '+', arrow: '→', close: '×', trophy: '★' }
 
 export function Icon({ name }: { name: IconName }) {

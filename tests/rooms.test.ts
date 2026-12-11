@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { io as connect, type Socket } from 'socket.io-client'
 import type { Action, RoomListing, View } from '../shared/protocol'
 import { attachParty } from '../server/rooms'
@@ -32,6 +32,7 @@ describe('live rooms over independent sockets', () => {
   afterEach(async () => {
     for (const client of clients.splice(0)) client.disconnect()
     await party.close()
+    vi.restoreAllMocks()
     states.clear()
     tokens.clear()
     lists.clear()
@@ -68,7 +69,9 @@ describe('live rooms over independent sockets', () => {
     const visitor = await guest()
     expect(await send(host, create(false))).toMatchObject({ ok: true })
     const code = states.get(host)!.room.code
-    expect(lists.get(visitor)).toEqual([])
+    const observer = await guest()
+    expect(lists.get(observer)).toEqual([])
+    expect(code).toMatch(/^[A-Z2-9]{10}$/)
     expect(
       await send(visitor, { type: 'join', code, nickname: 'Sam' }),
     ).toMatchObject({ ok: true })
@@ -84,6 +87,33 @@ describe('live rooms over independent sockets', () => {
     expect(await send(visitor, { type: 'start' })).toMatchObject({ ok: false })
     expect(await send(host, create(true))).toMatchObject({ ok: true })
     await expect.poll(() => lists.get(visitor)?.length).toBe(1)
+  })
+  it('keeps the original seat when a duplicate tab presents its active token', async () => {
+    const first = await guest()
+    await send(first, create(true))
+    const duplicate = await guest(tokens.get(first))
+    expect(states.get(duplicate)).toBeNull()
+    expect(first.connected).toBe(true)
+    expect(
+      await send(first, { type: 'chat', text: 'still here' }),
+    ).toMatchObject({ ok: true })
+  })
+  it('acknowledges the same guess retry once while allowing a fresh guess', async () => {
+    const first = await guest()
+    const peer = await guest()
+    await send(first, { ...create(true), mode: 'head-to-head' })
+    await send(peer, {
+      type: 'join',
+      code: states.get(first)!.room.code,
+      nickname: 'Jen',
+    })
+    await send(first, { type: 'start' })
+    const miss = { type: 'guess', text: 'unranked', requestId: 'same-guess' }
+    expect((await send(first, miss)).ok).toBe(true)
+    expect((await send(first, miss)).ok).toBe(true)
+    expect(states.get(first)!.match!.strikes).toBe(1)
+    await send(first, { ...miss, requestId: 'fresh-guess' })
+    expect(states.get(first)!.match!.strikes).toBe(2)
   })
   it('restores a private seat on reconnect and keeps guesses and keys off the wire', async () => {
     const host = await guest()
@@ -152,5 +182,120 @@ describe('live rooms over independent sockets', () => {
       await send(host, { type: 'buzz', expected: 'stale turn' }),
     ).toMatchObject({ ok: false })
     expect(states.get(host)!.match!.canBuzz).toBe(true)
+  })
+
+  it('starts solo immediately, never advertises it, restores the human and discards the room on leave', async () => {
+    const human = await guest()
+    const outsider = await guest()
+    expect(
+      await send(human, { type: 'solo', mode: 'head-to-head', nickname: 'Jo' }),
+    ).toMatchObject({ ok: true })
+    const state = states.get(human)!
+    expect(state).toMatchObject({
+      selfId: state.hostId,
+      listed: false,
+      room: { solo: true, playing: true, chat: false, capacity: 2, count: 2 },
+      match: { phase: 'guess', round: 1 },
+      players: [
+        { id: state.selfId, name: 'Jo', team: 'gold', online: true },
+        { team: 'blue', online: true, computer: true },
+      ],
+    })
+    // A new connection receives the current lobby, independent of any earlier broadcasts.
+    const observer = await guest()
+    expect(lists.get(observer)).toEqual([])
+    expect(
+      await send(outsider, {
+        type: 'join',
+        code: state.room.code,
+        nickname: 'Robin',
+      }),
+    ).toMatchObject({ ok: false })
+    expect(await send(human, { type: 'chat', text: 'hello' })).toMatchObject({
+      ok: false,
+    })
+    expect(await send(human, { type: 'guess', text: 'Sun' })).toMatchObject({
+      ok: true,
+    })
+    const token = tokens.get(human)!
+    human.disconnect()
+    const restored = await guest(token)
+    expect(states.get(restored)).toMatchObject({
+      selfId: state.selfId,
+      players: state.players,
+      room: { code: state.room.code },
+      match: { board: [{ label: 'Sun', points: 40 }, null, null, null] },
+    })
+    expect(await send(restored, { type: 'leave' })).toMatchObject({ ok: true })
+    expect(states.get(restored)).toBeNull()
+    expect(
+      await send(restored, { type: 'solo', mode: 'families', nickname: 'Jo' }),
+    ).toMatchObject({ ok: true })
+    expect(states.get(restored)!.room.code).not.toBe(state.room.code)
+  })
+
+  it('runs CPU family face-offs on the server timer and cancels pending input on leave', async () => {
+    const { ComputerOpponent } = await import('../server/computer')
+    vi.spyOn(ComputerOpponent.prototype, 'delay')
+      .mockReturnValue(300)
+      .mockReturnValueOnce(10)
+    const decision = vi.spyOn(ComputerOpponent.prototype, 'decide')
+    const human = await guest()
+    expect(
+      await send(human, { type: 'solo', mode: 'families', nickname: 'Jo' }),
+    ).toMatchObject({ ok: true })
+    const cpu = states.get(human)!.players.find((p) => p.computer)!
+    expect(states.get(human)!.match).toMatchObject({
+      phase: 'faceoff',
+      canBuzz: true,
+    })
+    await expect
+      .poll(() => states.get(human)?.match?.activeId, { interval: 5 })
+      .toBe(cpu.id)
+    expect(decision).toHaveBeenCalledTimes(1)
+    expect(await send(human, { type: 'leave' })).toMatchObject({ ok: true })
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(decision).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the original computer thinking deadline across human guesses', async () => {
+    const { ComputerOpponent } = await import('../server/computer')
+    const delay = vi
+      .spyOn(ComputerOpponent.prototype, 'delay')
+      .mockReturnValue(10_000)
+    const human = await guest()
+    expect(
+      await send(human, { type: 'solo', mode: 'head-to-head', nickname: 'Jo' }),
+    ).toMatchObject({ ok: true })
+    for (let i = 0; i < 3; i++)
+      await send(human, { type: 'guess', text: 'Sun' })
+    expect(delay).toHaveBeenCalledTimes(1)
+  })
+
+  it('plays three individual CPU rounds and starts a fresh brain on rematch', async () => {
+    const { ComputerOpponent } = await import('../server/computer')
+    vi.spyOn(ComputerOpponent.prototype, 'delay').mockReturnValue(5)
+    const decision = vi.spyOn(ComputerOpponent.prototype, 'decide')
+    const human = await guest()
+    expect(
+      await send(human, { type: 'solo', mode: 'head-to-head', nickname: 'Jo' }),
+    ).toMatchObject({ ok: true })
+    for (let round = 1; round <= 3; round++) {
+      for (let i = 0; i < 3; i++)
+        expect(
+          (await send(human, { type: 'guess', text: 'no such answer' })).ok,
+        ).toBe(true)
+      await expect.poll(() => states.get(human)?.match?.phase).toBe('reveal')
+      expect((await send(human, { type: 'advance' })).ok).toBe(true)
+    }
+    expect(states.get(human)!.match?.phase).toBe('finished')
+    const firstBrain = decision.mock.instances[0]
+    expect((await send(human, { type: 'rematch' })).ok).toBe(true)
+    expect(states.get(human)!.match).toMatchObject({
+      phase: 'guess',
+      round: 1,
+      bank: 0,
+    })
+    await expect.poll(() => decision.mock.instances.at(-1)).not.toBe(firstBrain)
   })
 })

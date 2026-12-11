@@ -51,13 +51,24 @@ export function scoreName(view: View, key: string) {
   return view.players.find(p => p.id === key)?.name ?? 'Player'
 }
 
+export function Standings({ view, match }: { view: View; match: MatchView }) {
+  const current = new Set(view.players.filter(player => !player.departed).map(player => player.id))
+  const scores = Object.entries(match.scores)
+    .filter(([id]) => view.room.mode === 'families' || current.has(id))
+    .sort((a, b) => b[1] - a[1])
+  return <ol className="standings">{scores.map(([id, points]) => {
+    const soloFamily = view.room.solo && view.room.mode === 'families' ? view.players.find(player => player.team === id) : undefined
+    return <li key={id}><span>{scoreName(view, id)}{soloFamily && <small>{soloFamily.computer ? 'Computer' : 'You'}</small>}</span><strong>{points}</strong></li>
+  })}</ol>
+}
+
 export default function Game({ view, match, act }: { view: View; match: MatchView; act: (action: Action) => void }) {
   const active = view.players.find(p => p.id === match.activeId)
   if (match.phase === 'finished') return <section className="panel final-stage" data-testid="match-stage" data-phase={match.phase} data-round={match.round}>
     <span className="winner-star"><Icon name="trophy" /></span><div className="overline">Final scores</div>
     <h2>{match.winners.length > 1 ? 'A shared victory!' : `${match.winners.length ? scoreName(view, match.winners[0]) : 'The match'} wins!`}</h2>
     <p role="status">{match.message}</p>
-    <ol className="standings">{Object.entries(match.scores).sort((a,b) => b[1] - a[1]).map(([id, points]) => <li key={id}><span>{scoreName(view,id)}</span><strong>{points}</strong></li>)}</ol>
+    <Standings view={view} match={match} />
     {match.bonus && <BonusResults bonus={match.bonus} />}
     {view.hostId === view.selfId && <button className="button gold" onClick={() => act({ type: 'rematch' })}>Play again<Icon name="arrow" /></button>}
   </section>
@@ -78,6 +89,7 @@ export default function Game({ view, match, act }: { view: View; match: MatchVie
     </div>
     <div className="action-desk">
       {active && <span className="overline">{active.id === view.selfId ? 'Your turn' : `${active.name} is up`}</span>}
+      {view.room.solo && match.phase === 'guess' && !match.canGuess && <span className="overline">Waiting for the computer</span>}
       <p role="status" aria-live="polite">{match.message}</p>
       <AnswerControls key={`${match.round}-${match.phase}-${match.bonus?.pass ?? ''}`} match={match} act={act} />
     </div>

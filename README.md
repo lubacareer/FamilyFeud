@@ -1,6 +1,6 @@
 # Survey Night
 
-A live browser party game inspired by iWin’s *Family Feud Online Party*. Two to ten guests can join a public table or a private room by code. Each guest plays from their own phone or computer.
+A live browser party game inspired by iWin’s *Family Feud Online Party*. Play either mode solo against the computer, or have two to ten guests join a room from their own phones or computers.
 
 ## Run the game
 
@@ -11,15 +11,21 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:3000>. Create a room, then join it from a second browser or device. For phones on the same Wi-Fi, open the host computer’s LAN address on port 3000. Share a link using that address or give friends the six-character room code. Guests need to reach the same running server.
+Open <http://localhost:3000>. Choose **Play against computer**, select **Head to Head** or **Family Battle**, and click **Start solo game**. The private match starts immediately with the computer as your opponent.
 
-For a production build, run `npm run build` followed by `npm start`. The Node process serves both the built site and the Socket.IO connection. `PORT` defaults to 3000 and `HOST` to `0.0.0.0`. Use one persistent process for this release. Rooms and scores live in memory and expire on server restart. Refreshing a tab restores its seat within a 90-second grace period.
+For multiplayer, choose **Create a room**. Friends on the same Wi-Fi can use the host computer’s LAN address on port 3000. Share the invite link or give them the room code. Public rooms use six-character codes and private rooms use ten-character codes. Guests need to reach the same running server.
+
+For production, run `npm run build` followed by `npm start`. The Node process serves both the built site and Socket.IO on `127.0.0.1:3000` by default. Place a TLS reverse proxy in front of it for public access and forward both HTTP and WebSocket connections. Development listens on `0.0.0.0` by default for LAN play. Set `HOST` and `PORT` to override the listener.
+
+Use one persistent server process for this release. Rooms and scores live in memory and expire on server restart. Refreshing a tab restores its seat within a 90-second grace period.
 
 ## At the table
 
 - **Head to Head** gives everyone a private board for the same survey. Reveal answers until the 60-second clock runs out, you fill the board, or you collect three strikes. The room compares scores after each of three rounds worth single, double and triple points. Tied leaders share first place.
 - **Family Battle** splits the room into Gold and Blue. Representatives buzz in for control. The winning representative chooses play or pass. Players take 20-second turns. Three strikes give the opposing captain one attempt to steal the bank. A tied match goes to sudden death.
 - **The bonus** gives the winning family five fresh prompts. The first player has 30 seconds and the second has 35. They need different answers and 200 points between them. A one-person family plays both passes. The host can start a rematch in the same room.
+
+In solo Head to Head, you and the computer fill separate boards for the same survey. In solo Family Battle, each side captains one family. The computer buzzes, guesses, and takes its own turns. Choose **Play again** from the results for a rematch.
 
 Use Tab and Enter to navigate, Space on the focused buzzer, or tap controls on a phone. Enter submits a typed answer. Sound can be muted from the header.
 

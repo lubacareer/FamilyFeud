@@ -52,11 +52,15 @@ async function joinRoom(host: Page, guest: Page, mode: Mode, byInvite = false) {
   await create.getByLabel('Enable room chat').check()
   await create.getByRole('button', { name: 'Create room' }).click()
   const code = host.getByTestId('room-code')
-  await expect(code).toHaveText(/^[A-Z2-9]{6}$/)
+  await expect(code).toHaveText(listed ? /^[A-Z2-9]{6}$/ : /^[A-Z2-9]{10}$/)
   await expect(button(host, 'Start game')).toBeDisabled()
   const publicList = guest.getByRole('list', { name: 'Public rooms' })
   if (listed) await expect(publicList).toContainText(name)
-  else await expect(publicList).not.toContainText(name)
+  else {
+    await guest.reload()
+    await expect(guest.getByText('Connected',{exact:true})).toHaveCount(1)
+    await expect(publicList).not.toContainText(name)
+  }
 
   const roomCode = await code.innerText()
   if (byInvite) await guest.goto('/?room=' + roomCode)

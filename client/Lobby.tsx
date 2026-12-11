@@ -2,7 +2,12 @@ import { useState, type FormEvent } from 'react'
 import type { Action, Mode, RoomListing } from '../shared/protocol'
 import { Icon, Modal, ModeDescriptions, modeNames, storageRead, storageWrite } from './ui'
 
-type Entry = { kind: 'create' } | { kind: 'join'; code: string }
+type Entry = { kind: 'create' } | { kind: 'join'; code: string } | { kind: 'solo' }
+const entryLabels = {
+  create: { title: 'Create a room', submit: 'Create room' },
+  join: { title: 'Join with a code', submit: 'Join room' },
+  solo: { title: 'Play against computer', submit: 'Start solo game' },
+}
 
 function inviteCode() {
   if (typeof window === 'undefined') return ''
@@ -19,29 +24,33 @@ interface LobbyProps {
 
 function RoomForm({ entry, onClose, connected, act, error }: Omit<LobbyProps, 'rooms' | 'clearError'> & { entry: Entry; onClose: () => void }) {
   const create = entry.kind === 'create'
+  const labels = entryLabels[entry.kind]
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const nickname = String(data.get('nickname') ?? '').trim() || 'Guest'
     storageWrite('survey-night.nickname', nickname)
-    if (create) {
+    if (entry.kind === 'solo') {
+      act({ type: 'solo', nickname, mode: data.get('mode') as Mode })
+    } else if (create) {
       act({ type: 'create', nickname, name: String(data.get('name')).trim() || `${nickname}'s room`,
         mode: data.get('mode') as Mode, listed: data.has('listed'), chat: data.has('chat') })
     } else {
       act({ type: 'join', nickname, code: String(data.get('code')).trim().toUpperCase() })
     }
   }
-  return <Modal title={create ? 'Create a room' : 'Join with a code'} onClose={onClose}>
+  return <Modal title={labels.title} onClose={onClose}>
     <form className="entry-form" onSubmit={submit}>
       <label>Nickname<input name="nickname" maxLength={24} autoComplete="nickname" placeholder="Guest" defaultValue={storageRead('survey-night.nickname')} /></label>
-      {create ? <>
-        <label>Room name<input name="name" maxLength={40} placeholder="Friday game night" /></label>
-        <label>Game mode<select name="mode" defaultValue="head-to-head"><option value="head-to-head">{modeNames['head-to-head']}</option><option value="families">{modeNames.families}</option></select></label>
+      {create && <label>Room name<input name="name" maxLength={40} placeholder="Friday game night" /></label>}
+      {entry.kind !== 'join' && <label><span id="game-mode-label">Game mode</span><select name="mode" aria-labelledby="game-mode-label" defaultValue="head-to-head"><option value="head-to-head">{modeNames['head-to-head']}</option><option value="families">{modeNames.families}</option></select></label>}
+      {create && <>
         <label className="check"><input name="listed" type="checkbox" defaultChecked />List in public lobby</label>
         <label className="check"><input name="chat" type="checkbox" defaultChecked />Enable room chat</label>
-      </> : <label>Room code<input name="code" autoCapitalize="characters" autoComplete="off" spellCheck={false} required placeholder="Enter code" className="code-input" defaultValue={entry.code} maxLength={6} /></label>}
+      </>}
+      {entry.kind === 'join' && <label>Room code<input name="code" autoCapitalize="characters" autoComplete="off" spellCheck={false} required placeholder="Enter code" className="code-input" defaultValue={entry.code} maxLength={10} /></label>}
       {error && <p role="alert" className="error">{error}</p>}
-      <button className="button gold" type="submit" disabled={!connected}>{create ? 'Create room' : 'Join room'} <Icon name="arrow" /></button>
+      <button className="button gold" type="submit" disabled={!connected}>{labels.submit} <Icon name="arrow" /></button>
     </form>
   </Modal>
 }
@@ -61,9 +70,12 @@ export default function Lobby({ rooms, connected, act, error, clearError }: Lobb
       <div className="banner-content">
         <div className="on-air"><i /> Online party</div>
         <h1 id="lobby-title">Game Lobby</h1>
-        <p>Guess the most popular answers. Play head to head or bring your family to the board.</p>
-        <div className="actions">
-          <button className="button gold" onClick={() => open({ kind: 'create' })}><Icon name="plus" />Create a room</button>
+        <p>Guess the most popular answers. Challenge the computer or take the board with friends.</p>
+        <div className="lobby-play">
+          <button className="button gold" onClick={() => open({ kind: 'solo' })}><Icon name="computer" />Play against computer</button>
+        </div>
+        <div className="actions group-play">
+          <button className="button glass" onClick={() => open({ kind: 'create' })}><Icon name="plus" />Create a room</button>
           <button className="button glass" onClick={() => open({ kind: 'join', code: '' })}><Icon name="key" />Join with a code</button>
         </div>
       </div>

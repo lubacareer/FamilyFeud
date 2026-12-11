@@ -16,11 +16,14 @@ export interface Player {
   name: string
   team: Team
   online: boolean
+  computer?: boolean
   /** A released seat remains in the match history for its name and earned points. */
   departed?: boolean
 }
 
 export interface RoomListing {
+  /** A private table reserved for one human and a server-controlled opponent. */
+  solo?: boolean
   code: string
   name: string
   mode: Mode
@@ -90,6 +93,7 @@ export type MatchAction =
 
 export type Action =
   | MatchAction
+  | { type: 'solo'; nickname: string; mode: Mode }
   | {
       type: 'create'
       nickname: string

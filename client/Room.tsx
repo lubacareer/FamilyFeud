@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { Action, View } from '../shared/protocol'
-import Game, { scoreName } from './Game'
+import Game, { Standings } from './Game'
 import { Icon, Modal, modeNames, ModeIcon, teamNames } from './ui'
 
 type RoomProps = { view: View; act: (action: Action) => void }
@@ -47,11 +47,11 @@ function WaitingRoom({ view, act }: RoomProps) {
 function Players({ view }: { view: View }) {
   const families = view.room.mode === 'families'
   return <section className="panel"><header className="panel-title"><h2><Icon name="people" />Players</h2><span className="count">{view.room.count}/{view.room.capacity}</span></header>
-    <ul className="players">{view.players.map(player => {
-      const status = player.departed ? 'Left match' : !player.online ? 'Reconnecting' : ''
-      const details = [player.id === view.hostId ? 'Host' : '', families ? teamNames[player.team] + ' family' : '', status]
+    <ul className="players">{view.players.filter(player => !player.departed).map(player => {
+      const role = player.computer ? 'Computer opponent' : player.id === view.hostId && !view.room.solo ? 'Host' : ''
+      const details = [role, families ? teamNames[player.team] + ' family' : '', !player.online ? 'Reconnecting' : '']
       return <li key={player.id}>
-        <span className={`avatar ${families ? player.team : ''}`} aria-hidden="true">{player.name.trim().slice(0,1).toUpperCase()}</span>
+        <span className={`avatar ${families ? player.team : ''}`} aria-hidden="true">{player.computer ? <Icon name="computer" /> : player.name.trim().slice(0,1).toUpperCase()}</span>
         <div><strong>{player.name}{player.id === view.selfId && <small> (you)</small>}</strong><span>{details.filter(Boolean).join(' · ')}</span></div>
       </li>
     })}</ul>
@@ -78,20 +78,20 @@ export default function Room({ view, act, error, connected }: RoomProps & { erro
     catch { setInvite(url.href) }
   }
   return <main className="shell room-screen">
-    <div className="room-banner"><div className="room-name"><ModeIcon mode={view.room.mode} /><section><span className="overline">{modeNames[view.room.mode]}</span><h1>{view.room.name}</h1></section></div>
-      <div className="room-tools"><span>Room code <strong data-testid="room-code">{view.room.code}</strong></span><button className="button plain compact" onClick={share}>{copied ? 'Link copied' : 'Copy invite link'}</button>
+    <div className="room-banner"><div className="room-name"><ModeIcon mode={view.room.mode} /><section><span className="overline">{view.room.solo ? 'Solo · ' : ''}{modeNames[view.room.mode]}</span><h1>{view.room.name}</h1></section></div>
+      <div className="room-tools">{!view.room.solo && <><span>Room code <strong data-testid="room-code">{view.room.code}</strong></span><button className="button plain compact" onClick={share}>{copied ? 'Link copied' : 'Copy invite link'}</button></>}
       <button className="text-btn" onClick={() => view.match && view.match.phase !== 'finished' ? setConfirmLeave(true) : act({ type: 'leave' })}>Leave room</button></div>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!connected && <p className="error" role="status">Reconnecting to the room…</p>}
     <fieldset className="room-grid" disabled={!connected}><legend className="sr-only">Room controls</legend>
-      {view.match ? <Game view={view} match={view.match} act={act} /> : <WaitingRoom view={view} act={act} />}
+      {view.match ? <Game view={view} match={view.match} act={act} /> : view.room.solo ? <p role="status">Preparing your solo game…</p> : <WaitingRoom view={view} act={act} />}
       <aside className="room-aside">
-        {view.match && <section className="panel"><header className="panel-title"><h2><Icon name="trophy" />Scoreboard</h2></header><ol className="standings">{Object.entries(view.match.scores).sort((a,b) => b[1] - a[1]).map(([id,points]) => <li key={id}><span>{scoreName(view,id)}</span><strong>{points}</strong></li>)}</ol></section>}
-        <Players view={view} />{view.room.chat && <Chat view={view} act={act} />}
+        {view.match && <section className="panel"><header className="panel-title"><h2><Icon name="trophy" />Scoreboard</h2></header><Standings view={view} match={view.match} /></section>}
+        <Players view={view} />{view.room.chat && !view.room.solo && <Chat view={view} act={act} />}
       </aside>
     </fieldset>
     {invite && <Modal title="Invite players" onClose={() => setInvite('')}><label className="share-label">Share this link<input readOnly value={invite} onFocus={e => e.target.select()} /></label></Modal>}
-    {confirmLeave && <Modal title="Leave this match?" onClose={() => setConfirmLeave(false)}><p>Your seat will be released. If too few players remain, everyone returns to the waiting room.</p><div className="actions"><button className="button gold" onClick={() => setConfirmLeave(false)}>Stay and play</button><button className="button plain" onClick={() => act({ type: 'leave' })}>Leave match</button></div></Modal>}
+    {confirmLeave && <Modal title="Leave this match?" onClose={() => setConfirmLeave(false)}><p>{view.room.solo ? 'Your solo game will end.' : 'Your seat will be released. If too few players remain, everyone returns to the waiting room.'}</p><div className="actions"><button className="button gold" onClick={() => setConfirmLeave(false)}>Stay and play</button><button className="button plain" onClick={() => act({ type: 'leave' })}>Leave match</button></div></Modal>}
   </main>
 }
