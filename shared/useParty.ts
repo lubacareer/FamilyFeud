@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import type { Action, RoomListing, View } from './protocol'
-import { turnKey } from './protocol'
+import { SEAT_GRACE_MS, SEAT_IN_USE, turnKey } from './protocol'
 import { observeServerTime, resetStudioClock } from './studioClock'
 
 const SESSION_KEY = 'survey-night.seat'
 const ACK_TIMEOUT_MS = 5000
+const SEAT_RETRY_MS = 1000
+const MAX_SEAT_RETRY_MS = 5000
 const RECONNECT_NOTICE = 'Reconnecting to the studio. Try again in a moment.'
 
 function newRequestId() {
@@ -17,27 +19,53 @@ function newRequestId() {
 
 export function useParty() {
   const socketRef = useRef<Socket | null>(null)
-  const tokenRef = useRef<string | null>(null)
+  const tokenRef = useRef<string | null | undefined>(undefined)
+  const freshSeat = useRef<(() => void) | null>(null)
   const roomCode = useRef<string | null>(null)
   const roomVersion = useRef(0)
   const [view, setView] = useState<View | null>(null)
   const [lobby, setLobby] = useState<RoomListing[]>([])
   const [error, setError] = useState('')
   const [connected, setConnected] = useState(false)
+  const [seatConflict, setSeatConflict] = useState<false | 'retrying' | 'paused'>(false)
   useEffect(() => {
+    let retryUntil: number | undefined
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let retryDelay = SEAT_RETRY_MS
     const socket = io({
       autoConnect: false,
       auth: (finish) => {
-        try {
-          tokenRef.current ??= sessionStorage.getItem(SESSION_KEY)
-        } catch {
-          /* Storage may be disabled. */
+        if (tokenRef.current === undefined) {
+          try {
+            tokenRef.current = sessionStorage.getItem(SESSION_KEY)
+          } catch {
+            tokenRef.current = null
+          }
         }
         finish({ token: tokenRef.current })
       },
     })
     socketRef.current = socket
+    function endConflict() {
+      clearTimeout(retryTimer)
+      retryUntil = undefined
+      retryDelay = SEAT_RETRY_MS
+      setSeatConflict(false)
+    }
+    freshSeat.current = () => {
+      if (retryUntil === undefined) return
+      endConflict()
+      socket.disconnect()
+      tokenRef.current = null
+      try { sessionStorage.removeItem(SESSION_KEY) } catch { /* The in-memory choice also applies without storage. */ }
+      roomVersion.current++
+      roomCode.current = null
+      setView(null)
+      setError('')
+      socket.connect()
+    }
     socket.on('connect', () => {
+      endConflict()
       resetStudioClock()
       const connection = socket.id
       const sentAt = performance.now()
@@ -76,9 +104,30 @@ export function useParty() {
     })
     socket.on('lobby', setLobby)
     socket.on('disconnect', () => setConnected(false))
-    socket.on('connect_error', () => setConnected(false))
+    socket.on('connect_error', (err: Error & { data?: { code?: string } }) => {
+      setConnected(false)
+      if (err.data?.code !== SEAT_IN_USE && retryUntil === undefined) return
+      // A rejected namespace handshake needs an explicit retry. Keep the saved token throughout.
+      if (socket.active) socket.disconnect()
+      clearTimeout(retryTimer)
+      const now = performance.now()
+      retryUntil ??= now + SEAT_GRACE_MS
+      const remaining = retryUntil - now
+      if (remaining <= 0) {
+        setSeatConflict('paused')
+        return
+      }
+      setSeatConflict('retrying')
+      retryTimer = setTimeout(() => {
+        if (retryUntil !== undefined && performance.now() < retryUntil) socket.connect()
+        else setSeatConflict('paused')
+      }, Math.min(retryDelay, remaining))
+      retryDelay = Math.min(retryDelay * 2, MAX_SEAT_RETRY_MS)
+    })
     socket.connect()
     return () => {
+      clearTimeout(retryTimer)
+      freshSeat.current = null
       socket.removeAllListeners()
       socket.disconnect()
       socketRef.current = null
@@ -135,5 +184,6 @@ export function useParty() {
     [view],
   )
   const clearError = useCallback(() => setError(''), [])
-  return { view, lobby, connected, error, act, clearError }
+  const startAsNewPlayer = useCallback(() => freshSeat.current?.(), [])
+  return { view, lobby, connected, error, act, clearError, seatConflict, startAsNewPlayer }
 }

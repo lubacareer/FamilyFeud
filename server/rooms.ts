@@ -2,14 +2,14 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import type { Server as HttpServer } from 'node:http'
 import { Server, type Socket } from 'socket.io'
 import type { Action, Player, RoomListing, View } from '../shared/protocol'
-import { turnKey } from '../shared/protocol'
+import { SEAT_GRACE_MS, SEAT_IN_USE, turnKey } from '../shared/protocol'
 import { AddressBudget } from './admission'
+import { ProxyPolicy } from './proxy'
 import { Match } from './match'
 import { ComputerOpponent } from './computer'
 import type { Question } from './questions'
 
 const CAPACITY = 10
-const RECONNECT_MS = 90_000
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const MAX_ROOMS = 256
 const MAX_SESSIONS = 1024
@@ -17,9 +17,21 @@ const ACTION_HISTORY = 384 // More than ten seconds at the per-connection action
 const LOBBY_UPDATE_MS = 100
 const MESSAGE_HISTORY = 50
 type Timer = ReturnType<typeof setTimeout>
+type GameClock = {
+  now(): number
+  schedule(run: () => void, delay: number): () => void
+}
+export const systemGameClock: GameClock = {
+  now: () => Date.now(),
+  schedule(run, delay) {
+    const timer = setTimeout(run, delay)
+    return () => clearTimeout(timer)
+  },
+}
 type Session = {
   id: string
   socket?: Socket
+  pendingResume?: Socket
   room?: Room
   expiry?: Timer
   completed: Set<string>
@@ -39,7 +51,7 @@ type Room = {
   match?: Match
   roster?: Player[]
   bot?: ComputerSeat
-  timer?: Timer
+  cancelTimer?: () => void
 }
 
 function bounded(value: unknown, max: number, label: string): string {
@@ -142,19 +154,35 @@ function reopenRoom(room: Room, message: string) {
   postMessage(room, 'Studio', message)
 }
 
-export function attachParty(http: HttpServer, deck: Question[]) {
+interface PartyOptions {
+  clock?: GameClock
+  proxy?: ProxyPolicy
+}
+
+export function attachParty(
+  http: HttpServer,
+  deck: Question[],
+  options: PartyOptions = {},
+) {
+  const proxy = options.proxy ?? new ProxyPolicy()
   const io = new Server(http, {
     maxHttpBufferSize: 8_192,
     allowRequest(req, accept) {
       try {
-        const origin = req.headers.origin
-        const sameSite = !origin || new URL(origin).host === req.headers.host
+        const secure =
+          'encrypted' in req.socket && req.socket.encrypted === true
+        const sameSite = proxy.allowsOrigin(
+          req.headers.origin,
+          req.headers.host,
+          secure,
+        )
         accept(null, sameSite && io.engine.clientsCount < MAX_SESSIONS)
       } catch {
         accept(null, false)
       }
     },
   })
+  const clock = options.clock ?? systemGameClock
   const rooms = new Map<string, Room>()
   let closing = false
   const sessions = new Map<string, Session>()
@@ -183,13 +211,14 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       new Set(players.map((player) => player.team)).size < 2
     )
       throw new Error('Each family needs a player.')
-    room.match = new Match(room.info.mode, players, shuffle(deck), Date.now())
+    room.match = new Match(room.info.mode, players, shuffle(deck), clock.now())
     room.roster = players
     if (computer) room.bot = { player: computer, brain: new ComputerOpponent() }
   }
 
   function schedule(room: Room, now: number) {
-    clearTimeout(room.timer)
+    room.cancelTimer?.()
+    room.cancelTimer = undefined
     const match = room.match
     if (!match || closing) return
     const deadline = match.view(room.host, now).deadline
@@ -204,7 +233,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       } else bot.pending = undefined
     }
     const next = Math.min(deadline, bot?.pending?.due ?? Infinity)
-    room.timer = setTimeout(
+    room.cancelTimer = clock.schedule(
       () => {
         if (
           closing ||
@@ -212,7 +241,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
           room.match !== match
         )
           return
-        const at = Date.now()
+        const at = clock.now()
         match.tick(at)
         const pending = bot?.pending
         if (bot && pending && pending.due <= at) {
@@ -233,7 +262,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
   }
 
   function publish(room: Room) {
-    const now = Date.now()
+    const now = clock.now()
     const players = room.roster ?? room.members.map((m) => m.player)
     for (const { player, session } of room.members) {
       if (!session.socket) continue
@@ -260,7 +289,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
     room.members = room.members.filter((m) => m.session !== session)
     session.socket?.emit('view', null)
     if (!room.members.length) {
-      clearTimeout(room.timer)
+      room.cancelTimer?.()
       rooms.delete(room.info.code)
     } else {
       if (room.host === session.id)
@@ -268,7 +297,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
           room.members.find((m) => m.player.online) ?? room.members[0]
         ).player.id
       if (room.match) {
-        const now = Date.now()
+        const now = clock.now()
         const state = room.match.view(room.host, now)
         const winnerCanFinishBonus = state.bonus && room.members.some(
           ({ player }) => state.winners.includes(player.team),
@@ -408,7 +437,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       case 'rematch': {
         if (room.host !== me.id)
           throw new Error('Only the room host can start the match.')
-        const phase = room.match?.view(me.id, Date.now()).phase
+        const phase = room.match?.view(me.id, clock.now()).phase
         if (a.type === 'rematch' ? phase !== 'finished' : !!phase)
           throw new Error('The room is already playing.')
         if (a.type === 'rematch' && !hasOpponents(room)) {
@@ -423,14 +452,29 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         if (!room.match) throw new Error('Start a match first.')
         if (
           expected !== undefined &&
-          expected !== turnKey(room.match.view(me.id, Date.now()))
+          expected !== turnKey(room.match.view(me.id, clock.now()))
         ) {
           throw new Error('The turn has changed. Check the current board.')
         }
-        room.match.act(me.id, a, Date.now())
+        room.match.act(me.id, a, clock.now())
     }
     publish(room)
   }
+
+  io.use((socket, next) => {
+    const token = socket.handshake.auth.token
+    const prior = typeof token === 'string' ? sessions.get(token) : undefined
+    if (!prior) return next()
+    if (prior.socket || prior.pendingResume) {
+      return next(Object.assign(new Error('This seat has an active connection.'), { data: { code: SEAT_IN_USE } }))
+    }
+    // Socket.IO finishes namespace admission on the next tick. Only one resume may claim this gap.
+    prior.pendingResume = socket
+    socket.conn.once('close', () => {
+      if (prior.pendingResume === socket) delete prior.pendingResume
+    })
+    next()
+  })
 
   io.on('connection', (socket) => {
     const supplied = socket.handshake.auth.token
@@ -448,9 +492,10 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       ? prior
       : { id: randomUUID(), completed: new Set() }
     sessions.set(token, session)
+    delete session.pendingResume
     session.socket = socket
     socket.once('clock', (ack: unknown) => {
-      if (typeof ack === 'function') ack(Date.now())
+      if (typeof ack === 'function') ack(clock.now())
     })
     clearTimeout(session.expiry)
     socket.emit('session', token)
@@ -461,6 +506,10 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       publish(session.room)
     } else socket.emit('view', null)
 
+    const budgetAddress = proxy.clientAddress(
+      socket.handshake.address,
+      socket.handshake.headers['x-forwarded-for'],
+    )
     let count = 0
     let windowStart = Date.now()
     socket.on('act', (payload: unknown, ack: unknown) => {
@@ -489,7 +538,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         if (action.type === 'create' || action.type === 'solo') {
           if (
             rooms.size >= MAX_ROOMS ||
-            !creations.take(socket.handshake.address, Date.now())
+            !creations.take(budgetAddress, Date.now())
           ) {
             throw new Error(
               'The studio is busy. Please try creating a room again shortly.',
@@ -498,7 +547,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         }
         if (
           action.type === 'join' &&
-          !joins.take(socket.handshake.address, Date.now())
+          !joins.take(budgetAddress, Date.now())
         ) {
           throw new Error('Too many room join attempts. Try again in a minute.')
         }
@@ -527,7 +576,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       session.expiry = setTimeout(() => {
         leave(session)
         sessions.delete(token)
-      }, RECONNECT_MS)
+      }, SEAT_GRACE_MS)
       session.expiry.unref()
     })
   })
@@ -537,7 +586,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       closing = true
       await io.close()
       clearTimeout(lobbyTimer)
-      for (const room of rooms.values()) clearTimeout(room.timer)
+      for (const room of rooms.values()) room.cancelTimer?.()
       for (const session of sessions.values()) clearTimeout(session.expiry)
     },
   }

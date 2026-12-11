@@ -1,4 +1,6 @@
 export type Mode = 'head-to-head' | 'families'
+export const SEAT_GRACE_MS = 90_000
+export const SEAT_IN_USE = 'SEAT_IN_USE'
 export type Team = 'gold' | 'blue'
 export type Phase =
   | 'guess'

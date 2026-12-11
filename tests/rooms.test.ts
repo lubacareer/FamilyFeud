@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { io as connect, type Socket } from 'socket.io-client'
 import type { Action, RoomListing, View } from '../shared/protocol'
-import { attachParty } from '../server/rooms'
+import { attachParty, systemGameClock } from '../server/rooms'
 import type { Question } from '../server/questions'
 
 const deck: Question[] = Array.from({ length: 20 }, (_, i) => ({
@@ -17,6 +17,7 @@ const deck: Question[] = Array.from({ length: 20 }, (_, i) => ({
 }))
 
 describe('live rooms over independent sockets', () => {
+  const clock = { ...systemGameClock }
   let address: string
   let party: ReturnType<typeof attachParty>
   const clients: Socket[] = []
@@ -25,7 +26,7 @@ describe('live rooms over independent sockets', () => {
   const tokens = new Map<Socket, string>()
   beforeEach(async () => {
     const http = createServer()
-    party = attachParty(http, deck)
+    party = attachParty(http, deck, { clock })
     await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve))
     address = 'http://127.0.0.1:' + (http.address() as AddressInfo).port
   })
@@ -37,7 +38,7 @@ describe('live rooms over independent sockets', () => {
     tokens.clear()
     lists.clear()
   })
-  async function guest(token?: string) {
+  function newClient(token?: string) {
     const client = connect(address, {
       autoConnect: false,
       transports: ['websocket'],
@@ -47,9 +48,31 @@ describe('live rooms over independent sockets', () => {
     client.on('session', (next: string) => tokens.set(client, next))
     client.on('view', (view: View | null) => states.set(client, view))
     client.on('lobby', (list: RoomListing[]) => lists.set(client, list))
+    return client
+  }
+  async function guest(token?: string) {
+    const client = newClient(token)
     client.connect()
     await expect.poll(() => states.has(client) && lists.has(client)).toBe(true)
     return client
+  }
+  function tryResume(client: Socket): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      function cleanup() {
+        client.off('view', accepted)
+        client.off('connect_error', denied)
+      }
+      function accepted() {
+        cleanup()
+        resolve(true)
+      }
+      function denied(error: Error & { data?: { code?: string } }) {
+        cleanup()
+        if (error.data?.code === 'SEAT_IN_USE') resolve(false)
+        else reject(error)
+      }
+      client.once('view', accepted).once('connect_error', denied).connect()
+    })
   }
   const send = (
     s: Socket,
@@ -91,12 +114,18 @@ describe('live rooms over independent sockets', () => {
   it('keeps the original seat when a duplicate tab presents its active token', async () => {
     const first = await guest()
     await send(first, create(true))
-    const duplicate = await guest(tokens.get(first))
-    expect(states.get(duplicate)).toBeNull()
+    const duplicate = newClient(tokens.get(first))
+    expect(await tryResume(duplicate)).toBe(false)
+    expect(tokens.has(duplicate)).toBe(false)
     expect(first.connected).toBe(true)
     expect(
       await send(first, { type: 'chat', text: 'still here' }),
     ).toMatchObject({ ok: true })
+    duplicate.auth = { token: null }
+    duplicate.connect()
+    await expect.poll(() => states.has(duplicate)).toBe(true)
+    expect(states.get(duplicate)).toBeNull()
+    expect(tokens.get(duplicate)).not.toBe(tokens.get(first))
   })
   it('acknowledges the same guess retry once while allowing a fresh guess', async () => {
     const first = await guest()
@@ -125,6 +154,15 @@ describe('live rooms over independent sockets', () => {
     await send(peer, { type: 'join', code, nickname: 'Bo' })
     expect(await send(host, { type: 'start' })).toMatchObject({ ok: true })
     await expect.poll(() => states.get(host)?.match?.phase).toBe('guess')
+    // Bank a completed round before saving the partially revealed second board.
+    await send(peer, { type: 'guess', text: 'sun' })
+    for (let strike = 0; strike < 3; strike++) {
+      await send(peer, { type: 'guess', text: 'unranked' })
+      await send(host, { type: 'guess', text: 'unranked' })
+    }
+    expect(await send(host, { type: 'advance' })).toMatchObject({ ok: true })
+    await expect.poll(() => states.get(peer)?.match?.round).toBe(2)
+    expect(states.get(peer)!.match!.scores[states.get(peer)!.selfId]).toBe(40)
     const opponentUpdate = new Promise<View>(resolve => host.once('view', resolve))
     expect(await send(peer, { type: 'guess', text: 'moon' })).toMatchObject({
       ok: true,
@@ -135,10 +173,17 @@ describe('live rooms over independent sockets', () => {
     const before = states.get(peer)!
     expect(before.match?.board[1]).toEqual({ label: 'Moon', points: 30 })
     const token = tokens.get(peer)
+    // A replacement connection can reach the server before the old socket's disconnect.
+    const back = newClient(token)
+    expect(await tryResume(back)).toBe(false)
     peer.disconnect()
-    const back = await guest(token)
+    await expect.poll(() => states.get(host)?.players.find(player => player.id === before.selfId)?.online).toBe(false)
+    expect(await tryResume(back)).toBe(true)
+    expect(tokens.get(back)).toBe(token)
     expect(states.get(back)!.selfId).toBe(before.selfId)
     expect(states.get(back)!.match!.board).toEqual(before.match!.board)
+    expect(states.get(back)!.match!.bank).toBe(60)
+    expect(states.get(back)!.match!.scores).toEqual(before.match!.scores)
     const intruder = await guest(before.selfId)
     expect(states.get(intruder)).toBeNull()
     expect(
@@ -278,8 +323,11 @@ describe('live rooms over independent sockets', () => {
       ok: true,
     })
     const token = tokens.get(human)!
+    // The solo table has no human observer. Only a server-confirmed resume witnesses its release.
+    const restored = newClient(token)
     human.disconnect()
-    const restored = await guest(token)
+    await expect.poll(() => tryResume(restored)).toBe(true)
+    expect(tokens.get(restored)).toBe(token)
     expect(states.get(restored)).toMatchObject({
       selfId: state.selfId,
       players: state.players,
@@ -296,6 +344,21 @@ describe('live rooms over independent sockets', () => {
 
   it('runs CPU family face-offs on the server timer and cancels pending input on leave', async () => {
     const { ComputerOpponent } = await import('../server/computer')
+    let now = 1_000_000
+    const timers = new Map<() => void, number>()
+    vi.spyOn(clock, 'now').mockImplementation(() => now)
+    vi.spyOn(clock, 'schedule').mockImplementation((run, delay) => {
+      timers.set(run, now + delay)
+      return () => { timers.delete(run) }
+    })
+    function advanceBy(ms: number) {
+      now += ms
+      for (const [run, due] of timers) {
+        if (due > now) continue
+        timers.delete(run)
+        run()
+      }
+    }
     vi.spyOn(ComputerOpponent.prototype, 'delay')
       .mockReturnValue(300)
       .mockReturnValueOnce(10)
@@ -309,12 +372,16 @@ describe('live rooms over independent sockets', () => {
       phase: 'faceoff',
       canBuzz: true,
     })
-    await expect
-      .poll(() => states.get(human)?.match?.activeId, { interval: 5 })
-      .toBe(cpu.id)
+    advanceBy(9)
+    expect(decision).not.toHaveBeenCalled()
+    const buzzed = new Promise<View>((resolve) => human.once('view', resolve))
+    advanceBy(1)
+    expect((await buzzed).match?.activeId).toBe(cpu.id)
     expect(decision).toHaveBeenCalledTimes(1)
+    expect(timers.size).toBe(1)
     expect(await send(human, { type: 'leave' })).toMatchObject({ ok: true })
-    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(timers.size).toBe(0)
+    advanceBy(350)
     expect(decision).toHaveBeenCalledTimes(1)
   })
 

@@ -17,7 +17,9 @@ For multiplayer, choose **Create a room**. Friends on the same Wi-Fi can use the
 
 For production, run `npm run build` followed by `npm start`. The Node process serves both the built site and Socket.IO on `127.0.0.1:3000` by default. Place a TLS reverse proxy in front of it for public access and forward both HTTP and WebSocket connections. Development listens on `0.0.0.0` by default for LAN play. Set `HOST` and `PORT` to override the listener.
 
-Use one persistent server process for this release. Rooms and scores live in memory and expire on server restart. Refreshing a tab restores its seat within a 90-second grace period.
+Behind a TLS proxy, set `PUBLIC_ORIGIN` to the exact public URL, for example `https://game.example.com`. Set `TRUSTED_PROXY_IPS` to the comma-separated IP addresses of the proxies that connect directly to Node, for example `127.0.0.1,::1`. Configure each proxy to replace `X-Forwarded-For` with the client IP it observed or append that IP as the last entry. The server uses that address for creation and join limits. Direct LAN play uses the request origin and peer address by default.
+
+Use one persistent server process for this release. Rooms and scores live in memory and expire on server restart. A disconnected player has 90 seconds to reclaim their seat and score. If a second tab opens with the same seat, it can start as a new player or recover the original seat when the first tab disconnects.
 
 ## At the table
 
@@ -29,7 +31,7 @@ In solo Head to Head, you and the computer fill separate boards for the same sur
 
 Use Tab and Enter to navigate, Space on the focused buzzer, or tap controls on a phone. Enter submits a typed answer. Sound can be muted from the header.
 
-The local pack contains **8,355 English survey boards**. The server checks aliases and unambiguous typos and sends each player their revealed answers. [Question sources, license and import instructions](data/README.md)
+The local pack contains **8,347 English survey boards**. The server checks aliases and unambiguous typos and sends each player their revealed answers. [Question sources, license and import instructions](data/README.md)
 
 ## Verification
 

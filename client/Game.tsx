@@ -96,8 +96,10 @@ export default function Game({ view, match, act }: { view: View; match: MatchVie
     </div>
     <div className="action-desk">
       {active && <span className="overline">{active.id === view.selfId ? 'Your turn' : `${active.name} is up`}</span>}
-      {view.room.solo && match.phase === 'guess' && !match.canGuess && <span className="overline">Waiting for the computer</span>}
-      <p role="status" aria-live="polite">{match.message}</p>
+      <div role="status" aria-live="polite">
+        <p>{match.message}</p>
+        {view.room.solo && match.phase === 'guess' && !match.canGuess && <span className="overline">Waiting for the computer</span>}
+      </div>
       <AnswerControls key={`${match.round}-${match.phase}-${match.bonus?.pass ?? ''}`} match={match} act={act} />
     </div>
   </section>

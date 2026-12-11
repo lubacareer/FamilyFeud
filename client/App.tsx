@@ -18,7 +18,7 @@ function HowToPlay({ onClose }: { onClose: () => void }) {
 }
 
 export default function App() {
-  const { view, lobby, connected, error, act, clearError } = useParty()
+  const { view, lobby, connected, error, act, clearError, seatConflict, startAsNewPlayer } = useParty()
   const [help, setHelp] = useState(false)
   const [muted, setMuted] = useState(() => storageRead('survey-night.muted') === '1')
   const prior = useRef<MatchView | null>(null)
@@ -47,7 +47,11 @@ export default function App() {
         <button onClick={() => setHelp(true)}><Icon name="book" />How to play</button></nav>
       <div className="status-tools"><span className={`connection ${connected ? 'live' : ''}`}><i />{connected ? 'Connected' : 'Connecting'}</span>
         <button className="icon-btn sound-toggle" aria-label={muted ? 'Unmute sound' : 'Mute sound'} title={muted ? 'Unmute sound' : 'Mute sound'} onClick={toggleSound}><Icon name={muted ? 'mute' : 'volume'} /></button></div></div></header>
-    {view ? <Room key={view.room.code} view={view} act={dispatch} connected={connected} error={error} /> : <Lobby rooms={lobby} act={dispatch} connected={connected} error={error} clearError={clearError} />}
+    {seatConflict ? <main className="shell"><section className="panel action-desk" aria-labelledby="seat-heading">
+      <h1 id="seat-heading">Your seat is active in another tab</h1>
+      <p role="status">{seatConflict === 'retrying' ? 'Close the other tab to resume your game here. We’ll retry for up to 90 seconds.' : 'Automatic retries have ended. Close the other tab and refresh to try this seat again.'}</p>
+      <div className="turn-controls"><button className="button gold" onClick={startAsNewPlayer}>Start as a new player</button></div>
+    </section></main> : view ? <Room key={view.room.code} view={view} act={dispatch} connected={connected} error={error} /> : <Lobby rooms={lobby} act={dispatch} connected={connected} error={error} clearError={clearError} />}
     <footer className="page-footer"><span>Survey Night <i /> Online Party</span><span>Surveys by <a href="https://github.com/iesl/protoqa-data">ProtoQA</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></span></footer>
     {help && <HowToPlay onClose={() => setHelp(false)} />}
   </div>

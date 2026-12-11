@@ -34,7 +34,7 @@ function mount() {
   }
   socket.timeout.mockReturnValue(socket)
   harness.io.mockReturnValue(socket)
-  const { act } = useParty()
+  const { act, startAsNewPlayer } = useParty()
   const event = (name: string, ...args: unknown[]) =>
     socket.on.mock.calls.find(([key]) => key === name)![1](...args)
   const auth = () => {
@@ -43,7 +43,7 @@ function mount() {
     return finish.mock.calls[0][0].token
   }
   const ack = (index: number) => socket.emit.mock.calls[index][2] as Ack
-  return { socket, act, ack, event, auth }
+  return { socket, act, startAsNewPlayer, ack, event, auth }
 }
 
 describe('party client action delivery', () => {
@@ -66,7 +66,63 @@ describe('party client action delivery', () => {
   })
   afterEach(() => {
     harness.cleanup?.()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('retains the old token during bounded seat-conflict retries and cancels on successful resume', () => {
+    vi.useFakeTimers()
+    const { event, socket, auth } = mount()
+    const denied = Object.assign(new Error('Another connection has this seat.'), { data: { code: 'SEAT_IN_USE' } })
+    event('session', 'retained-seat')
+    socket.connected = false
+    event('connect_error', denied)
+    vi.advanceTimersByTime(1000)
+    expect(socket.connect.mock.calls.length).toBeGreaterThan(1)
+    expect(auth()).toBe('retained-seat')
+    event('connect_error', denied)
+    event('connect')
+    const attempts = socket.connect.mock.calls.length
+    vi.advanceTimersByTime(90000)
+    expect(socket.connect).toHaveBeenCalledTimes(attempts)
+    expect(auth()).toBe('retained-seat')
+  })
+
+  it('stops after ninety seconds, then explicitly starts fresh in this tab', () => {
+    vi.useFakeTimers()
+    const storage = { getItem: vi.fn(() => 'copied-seat'), removeItem: vi.fn(), setItem: vi.fn() }
+    vi.stubGlobal('sessionStorage', storage)
+    const { event, socket, auth, startAsNewPlayer } = mount()
+    expect(auth()).toBe('copied-seat')
+    const denied = Object.assign(new Error('Busy seat'), { data: { code: 'SEAT_IN_USE' } })
+    socket.connected = false
+    socket.connect.mockImplementation(() => event('connect_error', denied))
+    event('connect_error', denied)
+    vi.advanceTimersByTime(90_000)
+    const attempts = socket.connect.mock.calls.length
+    expect(attempts).toBeGreaterThan(1)
+    vi.advanceTimersByTime(90_000)
+    expect(socket.connect).toHaveBeenCalledTimes(attempts)
+    expect(auth()).toBe('copied-seat')
+    socket.connect.mockImplementation(() => {})
+    startAsNewPlayer()
+    expect(auth()).toBeNull()
+    expect(storage.removeItem).toHaveBeenCalledWith('survey-night.seat')
+    expect(socket.connect).toHaveBeenCalledTimes(attempts + 1)
+    vi.advanceTimersByTime(90_000)
+    expect(socket.connect).toHaveBeenCalledTimes(attempts + 1)
+  })
+
+  it.each(['unmount', 'new player'] as const)('cancels scheduled seat retries on %s', (exit) => {
+    vi.useFakeTimers()
+    const { event, socket, startAsNewPlayer } = mount()
+    socket.connected = false
+    event('connect_error', { data: { code: 'SEAT_IN_USE' } })
+    if (exit === 'unmount') harness.cleanup?.()
+    else startAsNewPlayer()
+    const attempts = socket.connect.mock.calls.length
+    vi.advanceTimersByTime(90_000)
+    expect(socket.connect).toHaveBeenCalledTimes(attempts)
   })
 
   it('retries a lost acknowledgement once with the original action id and gives the next action a new id', () => {

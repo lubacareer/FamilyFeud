@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { attachParty } from './rooms'
 import { loadQuestions } from './questions'
 import { devFileDeny } from './devFiles'
+import { ProxyPolicy } from './proxy'
 
 const app = express()
 const http = createServer(app)
@@ -11,7 +12,11 @@ const port = Number(process.env.PORT ?? 3000)
 const production =
   process.argv.includes('--production') || process.env.NODE_ENV === 'production'
 const host = process.env.HOST ?? (production ? '127.0.0.1' : '0.0.0.0')
-const party = attachParty(http, loadQuestions())
+const proxy = new ProxyPolicy(
+  process.env.PUBLIC_ORIGIN,
+  process.env.TRUSTED_PROXY_IPS,
+)
+const party = attachParty(http, loadQuestions(), { proxy })
 app.disable('x-powered-by')
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' })

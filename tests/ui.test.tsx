@@ -22,11 +22,24 @@ const round: MatchView = {
 }
 
 function render(view: View | null, connected = true) {
-  vi.mocked(useParty).mockReturnValue({ connected, view, lobby: [], error: '', act: vi.fn(), clearError: vi.fn() })
+  vi.mocked(useParty).mockReturnValue({
+    connected, view, lobby: [], error: '', act: vi.fn(), clearError: vi.fn(),
+    seatConflict: false, startAsNewPlayer: vi.fn(),
+  })
   return renderToStaticMarkup(<App />)
 }
 
 describe('party screens', () => {
+  it('offers the duplicate tab an explicit fresh seat while the original seat is occupied', () => {
+    vi.mocked(useParty).mockReturnValueOnce({
+      connected: false, view: null, lobby: [], error: '', act: vi.fn(), clearError: vi.fn(),
+      seatConflict: 'retrying', startAsNewPlayer: vi.fn(),
+    })
+    const html = renderToStaticMarkup(<App />)
+    expect(html).toContain('Start as a new player')
+    expect(html).toContain('another tab')
+  })
+
   it('offers a way to start playing from an empty public lobby', () => {
     const html = render(null)
     expect(html).toContain('Create a room')
@@ -74,6 +87,17 @@ describe('party screens', () => {
     expect(html).not.toContain('Ash')
     expect(html).toContain('Reconnecting')
     expect(html).toContain('1/10')
+  })
+
+  it('announces the last guess and the wait for the computer in one live status', () => {
+    const solo = { ...room, room: { ...room.room, solo: true, mode: 'head-to-head' as const } }
+    const done: MatchView = { ...round, phase: 'guess', canGuess: false, message: 'On the board!' }
+    const html = render({ ...solo, match: done })
+    const status = html.match(/<([^\s>]+)[^>]*role="status"[^>]*>(.*?)<\/\1>/s)?.[2]
+    expect(status).toContain('On the board!')
+    expect(status).toContain('Waiting for the computer')
+    expect(render({ ...solo, match: { ...done, canGuess: true } })).not.toContain('Waiting for the computer')
+    expect(render({ ...room, match: done })).not.toContain('Waiting for the computer')
   })
 
   it('keeps departed individuals out of the ranked final and side scoreboards', () => {
