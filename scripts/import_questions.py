@@ -25,6 +25,26 @@ DIGESTS = {
 }
 OUTPUT_DIR = Path(__file__).resolve().parents[1] / "data"
 NUMERIC = re.compile(r"[+-]?\d+(?:\s*[/.,:-]\s*\d+)*%?")
+# A/C is a single term even inside a longer answer or list of alternatives.
+SLASH_VARIANTS = re.compile(r"(?:\ba/c\b|[^/])+", re.IGNORECASE)
+
+EXCLUDED_IDS = {
+    # The recorded answers belong to a different question.
+    "train_q610", "train_q3841", "train_q6772", "train_q8615", "dev-scraped_q9513",
+    # The prompt has lost words or numbers needed to answer it.
+    "train_q5710", "train_q9805", "dev-scraped_q4423",
+}
+
+# The first form is displayed. Additional forms are accepted guesses.
+ANSWER_CORRECTIONS = {
+    "train_q296": {"juliettejuliet": ("Juliet",)},
+    "train_q397": {"hast": ("host",)},
+    "train_q2907": {"late": ("latte",), "esspresso": ("espresso",)},
+    "train_q9545": {"marin l. king, jr.": ("Martin Luther King, Jr.", "Martin Luther King", "marin l. king, jr.")},
+    "dev-scraped_q9173": {"no/lose money": ("no money/lose money",)},
+    # Both source rows give the same trick 15 points. Score that slot once.
+    "dev-scraped_q9303": {"rollover": None, "roll over": ("roll over", "rollover")},
+}
 
 # Crowdsourced clusters contain respondent phrasings but have no display title.
 # Supply short board labels while retaining the upstream counts and phrasings.
@@ -58,7 +78,7 @@ def answer_key(label):
     return re.sub(r"^(an?|the) (?=.)", "", key)
 
 
-def make_answers(clusters):
+def make_answers(question_id, clusters):
     if not 4 <= len(clusters) <= 8:
         return []
     answers = []
@@ -68,17 +88,24 @@ def make_answers(clusters):
         strings = [clean(s) for s in cluster["answers"]]
         if type(score) is not int or score < 1 or not strings:
             return []
-        label = strings[0]
+        forms = ANSWER_CORRECTIONS.get(question_id, {}).get(strings[0], (strings[0],))
+        if forms is None:
+            continue
+        label = forms[0]
         key = answer_key(label)
         if not key or key in seen:
             return []
         seen.add(key)
-        aliases = list(strings[1:])
+        aliases = [*strings[1:], *forms[1:]]
         if "/" in label and not re.search(r"\d\s*/\s*\d", label):
-            aliases.extend(part.strip() for part in label.split("/"))
+            aliases.extend(part.strip() for part in SLASH_VARIANTS.findall(label))
+        if question_id == "train_q2630" and re.fullmatch(r"\$\d+", label):
+            aliases.append(label + ".00")
+        if question_id == "train_q4048" and re.fullmatch(r"\d+ days?", label):
+            aliases.append(label.split()[0])
         aliases = list(dict.fromkeys(s for s in aliases if s and answer_key(s) != key))
         answers.append({"label": label, "points": score, "aliases": aliases})
-    if sum(answer["points"] for answer in answers) > 100:
+    if len(answers) < 4 or sum(answer["points"] for answer in answers) > 100:
         return []
     return sorted(answers, key=lambda answer: -answer["points"])
 
@@ -87,15 +114,18 @@ def build_bank(records, omitted):
     seen = {words(clean(row["question"]["original"])) for row in omitted}
     boards = []
     for row in records:
+        question_id = row["metadata"]["id"]
+        if question_id in EXCLUDED_IDS:
+            continue
         prompt = clean(row["question"]["original"])
         key = words(prompt)
         if not key or key in seen:
             continue
-        answers = make_answers(row["answers"]["clusters"])
+        answers = make_answers(question_id, row["answers"]["clusters"])
         if answers:
             seen.add(key)
             boards.append({
-                "id": row["metadata"]["id"],
+                "id": question_id,
                 "source": row["metadata"]["source"],
                 "prompt": prompt,
                 "answers": answers,

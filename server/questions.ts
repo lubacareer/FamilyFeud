@@ -36,7 +36,8 @@ const synonyms = [
 function normalize(value: string): string {
   const plain = value.normalize('NFKD').replace(/\p{M}+/gu, '').toLowerCase().trim().replace(/[!?.]+$/, '');
   if (/^[+-]?\d+(?:\s*[/.,:-]\s*\d+)*%?$/.test(plain)) return plain.replace(/\s+/g, '');
-  const words = plain.replace(/\b(?:[a-z]\.)+[a-z]\b\.?/g, name => name.replaceAll('.', ''))
+  const words = plain.replace(/\ba\/c\b/g, 'ac')
+    .replace(/\b(?:[a-z]\.)+[a-z]\b\.?/g, name => name.replaceAll('.', ''))
     .replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^(?:an?|the) (?=.)/, '');
   return numberWords.get(words) ?? words;
 }

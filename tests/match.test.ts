@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Match } from '../server/match'
-import type { Question } from '../server/questions'
+import { loadQuestions, type Question } from '../server/questions'
 import type { Player } from '../shared/protocol'
 import { turnKey } from '../shared/protocol'
 
@@ -113,6 +113,24 @@ describe('individual match', () => {
 })
 
 describe('family match', () => {
+  it('counts both spellings of the dog trick once on private boards and in Fast Money', () => {
+    const dogTricks = loadQuestions().find(question => question.id === 'dev-scraped_q9303')!
+    const individual = new Match('head-to-head', seats.slice(0, 2), [dogTricks, ...cards], 0)
+    for (const text of ['rollover', 'roll over']) individual.act('g1', { type: 'guess', text }, 0)
+    expect(individual.view('g1', 0).bank).toBe(15)
+    expect(individual.view('g1', 0).board.filter(Boolean)).toHaveLength(1)
+
+    const family = new Match('families', seats, [...cards.slice(0, 3), dogTricks, ...cards.slice(3)], 0)
+    reachBonus(family)
+    expect(family.view('g1', 0).prompt).toBe(dogTricks.prompt)
+    family.act('g1', { type: 'guess', text: 'rollover' }, 0)
+    for (let i = 0; i < 4; i++) family.act('g1', { type: 'skip' }, 0)
+    family.act('g2', { type: 'guess', text: 'roll over' }, 0)
+    expect(family.view('g2', 0)).toMatchObject({ bonus: { pass: 2, index: 0 } })
+    for (let i = 0; i < 5; i++) family.act('g2', { type: 'skip' }, 0)
+    expect(family.view('g2', 0)).toMatchObject({ phase: 'bonus-reveal', bonus: { total: 15 } })
+  })
+
   it('issues different turn keys for consecutive single-player turns in the same millisecond', () => {
     const game = new Match('families', seats.slice(0, 2), cards, 0)
     game.act('g1', { type: 'buzz' }, 0)

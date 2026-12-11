@@ -40,6 +40,16 @@ describe('answer matching', () => {
     expect(matchAnswer(board, 'x'.repeat(500))).toBe(-1);
   });
 
+  it('treats A/C as an abbreviation in full answers and standalone aliases', () => {
+    const cooling = { ...board, answers: [
+      { label: 'heater/A/C', points: 10, aliases: ['heater', 'A/C'] },
+      { label: 'use less A/C', points: 8, aliases: [] },
+    ] };
+    expect(matchAnswer(cooling, 'c')).toBe(-1);
+    expect(matchAnswer(cooling, 'air conditioning')).toBe(0);
+    expect(matchAnswer(cooling, 'use less AC')).toBe(1);
+  });
+
   it('recognizes common synonyms while giving exact labels priority', () => {
     const tv: Question = { ...board, answers: [{ label: 'television', points: 18, aliases: [] }] };
     expect(matchAnswer(tv, 'TV')).toBe(0);
@@ -65,6 +75,44 @@ describe('answer matching', () => {
 });
 
 describe('packaged archive', () => {
+  const archive = new Map(loadQuestions().map(question => [question.id, question]));
+
+  it.each([
+    ['train_q296', 'Juliet', 15],
+    ['train_q397', 'host', 42],
+    ['train_q2907', 'latte', 62],
+    ['train_q9545', 'Martin Luther King, Jr.', 63],
+    ['train_q9545', 'Martin Luther King', 63],
+    ['train_q2630', '$30.00', 21],
+    ['train_q2630', '$15.00', 5],
+    ['train_q4048', '7', 23],
+    ['train_q4048', '14', 14],
+    ['dev-scraped_q9173', 'no money', 59],
+    ['dev-scraped_q9173', 'lose money', 59],
+    ['dev-scraped_q9173', 'weather', 6],
+    ['train_q4677', 'no', 19],
+  ] as const)('accepts %s answer %s for its recorded score', (id, guess, points) => {
+    const question = archive.get(id)!;
+    expect(question.answers[matchAnswer(question, guess)]?.points).toBe(points);
+  });
+
+  it.each([
+    ['train_q1426', 'c'], ['train_q7415', 'c'], ['dev-scraped_q9173', 'no'],
+    ['train_q2630', '$30.50'], ['train_q4048', '15'],
+  ])('rejects %s fragment or incorrect value %s', (id, guess) => {
+    expect(matchAnswer(archive.get(id)!, guess)).toBe(-1);
+  });
+
+  it('keeps the original display formats for motel prices and beard growth', () => {
+    expect(archive.get('train_q2630')!.answers[0].label).toBe('$30');
+    expect(archive.get('train_q4048')!.answers[0].label).toBe('7 days');
+  });
+
+  it('excludes the reported mismatched and incomplete boards', () => {
+    for (const id of ['train_q610', 'train_q3841', 'train_q6772', 'train_q8615', 'dev-scraped_q9513',
+      'train_q5710', 'train_q9805', 'dev-scraped_q4423']) expect(archive.has(id), id).toBe(false);
+  });
+
   it('includes curated crowdsourced boards with their original counts and answer variants', () => {
     const board = loadQuestions().find(q => q.id === 'r1q7');
     expect(board).toBeDefined();

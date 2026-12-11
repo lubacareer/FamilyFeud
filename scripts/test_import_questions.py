@@ -59,6 +59,22 @@ class ImportQuestionsTests(unittest.TestCase):
         ])], [])[0]
         self.assertEqual(board["answers"][0]["aliases"], [])
 
+    def test_keeps_air_conditioning_whole_but_splits_full_alternatives(self):
+        board = build_bank([record("a", "Choose a feature", [
+            ("heater/A/C", 9), ("use less a/c", 8), ("on/off", 7), ("TV", 6),
+        ])], [])[0]
+        self.assertEqual(board["answers"][0]["aliases"], ["heater", "A/C"])
+        self.assertEqual(board["answers"][1]["aliases"], [])
+        self.assertEqual(board["answers"][2]["aliases"], ["on", "off"])
+
+    def test_excludes_reviewed_records_by_id_without_removing_a_valid_prompt(self):
+        entries = [
+            record("train_q5710", "movie studio.", self.answers),
+            record("train_q3841", "A complete prompt?", self.answers),
+            record("different-id", "A complete prompt?", self.answers),
+        ]
+        self.assertEqual([b["id"] for b in build_bank(entries, [])], ["different-id"])
+
 
 if __name__ == "__main__":
     unittest.main()
