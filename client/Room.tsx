@@ -46,8 +46,15 @@ function WaitingRoom({ view, act }: RoomProps) {
 
 function Players({ view }: { view: View }) {
   const families = view.room.mode === 'families'
-  return <section className="panel"><header className="panel-title"><h2><Icon name="people" />Players</h2><span className="count">{view.players.length}/{view.room.capacity}</span></header>
-    <ul className="players">{view.players.map(player => <li key={player.id}><span className={`avatar ${families ? player.team : ''}`} aria-hidden="true">{player.name.trim().slice(0,1).toUpperCase()}</span><div><strong>{player.name}{player.id === view.selfId && <small> (you)</small>}</strong><span>{[player.id === view.hostId ? 'Host' : '', families ? teamNames[player.team] + ' family' : '', !player.online ? 'Reconnecting' : ''].filter(Boolean).join(' · ')}</span></div></li>)}</ul>
+  return <section className="panel"><header className="panel-title"><h2><Icon name="people" />Players</h2><span className="count">{view.room.count}/{view.room.capacity}</span></header>
+    <ul className="players">{view.players.map(player => {
+      const status = player.departed ? 'Left match' : !player.online ? 'Reconnecting' : ''
+      const details = [player.id === view.hostId ? 'Host' : '', families ? teamNames[player.team] + ' family' : '', status]
+      return <li key={player.id}>
+        <span className={`avatar ${families ? player.team : ''}`} aria-hidden="true">{player.name.trim().slice(0,1).toUpperCase()}</span>
+        <div><strong>{player.name}{player.id === view.selfId && <small> (you)</small>}</strong><span>{details.filter(Boolean).join(' · ')}</span></div>
+      </li>
+    })}</ul>
   </section>
 }
 
@@ -55,6 +62,13 @@ export default function Room({ view, act, error, connected }: RoomProps & { erro
   const [invite, setInvite] = useState('')
   const [copied, setCopied] = useState(false)
   const [confirmLeave, setConfirmLeave] = useState(false)
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('room')?.trim().toUpperCase() === view.room.code) {
+      url.searchParams.delete('room')
+      window.history.replaceState(window.history.state, '', url)
+    }
+  }, [view.room.code])
   async function share() {
     const url = new URL(location.href)
     url.search = ''

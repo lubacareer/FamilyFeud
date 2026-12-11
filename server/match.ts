@@ -142,7 +142,7 @@ export class Match {
   }
 
   private familySeats(team: Team): Player[] {
-    const teamSeats = this.players.filter((p) => p.team === team)
+    const teamSeats = this.players.filter((p) => p.team === team && !p.departed)
     const online = teamSeats.filter((p) => p.online)
     return online.length ? online : teamSeats
   }
@@ -212,6 +212,16 @@ export class Match {
     this.timer('reveal', now, REVEAL_MS)
   }
 
+  private checkIndividualCompletion(now: number) {
+    if (
+      this.players.every(
+        (p) => p.departed || this.done(this.individual.get(p.id)!),
+      )
+    ) {
+      this.finishIndividuals(now)
+    }
+  }
+
   private individualGuess(id: string, text: string, now: number) {
     const board = this.individual.get(id)!
     if (this.done(board))
@@ -225,8 +235,7 @@ export class Match {
         ? 'On the board!'
         : 'You already found that answer.'
     }
-    if ([...this.individual.values()].every((b) => this.done(b)))
-      this.finishIndividuals(now)
+    this.checkIndividualCompletion(now)
   }
 
   private award(team: Team | null, now: number) {
@@ -329,8 +338,9 @@ export class Match {
       return
     }
     if (this.mode === 'head-to-head') {
-      const top = Math.max(...Object.values(this.scores))
-      this.winners = this.players
+      const contenders = this.players.filter((p) => !p.departed)
+      const top = Math.max(...contenders.map((p) => this.scores[p.id]))
+      this.winners = contenders
         .filter((p) => this.scores[p.id] === top)
         .map((p) => p.id)
       this.finish(
@@ -445,6 +455,53 @@ export class Match {
     // Advance from scheduled times so delayed callbacks cannot extend a player's clock.
     while (this.deadline !== null && now >= this.deadline)
       this.timeout(this.deadline)
+  }
+
+  /** Release a seat after leave or reconnect expiry. A temporary disconnect still reserves its turn. */
+  depart(id: string, now: number) {
+    const player = this.player(id)
+    if (player.departed) return
+    this.tick(now)
+    player.departed = true
+    player.online = false
+    if (this.phase === 'finished') return
+    if (this.mode === 'head-to-head') {
+      if (this.phase === 'guess') this.checkIndividualCompletion(now)
+      return
+    }
+
+    const members = this.familySeats(player.team)
+    if (!members.length) {
+      this.winners = [opponent(player.team)]
+      this.finish('One family has left the match.')
+      return
+    }
+    const oldIndex = this.players.indexOf(player)
+    const next =
+      members.find((member) => this.players.indexOf(member) > oldIndex) ??
+      members[0]
+    if (this.representatives[player.team] === id)
+      this.representatives[player.team] = next.id
+    if (this.phase === 'bonus') {
+      for (let pass = this.bonusPass; pass < this.bonusPlayers.length; pass++) {
+        if (this.bonusPlayers[pass] === id) {
+          const other = this.bonusPlayers[1 - pass]
+          this.bonusPlayers[pass] = (
+            members.find((member) => member.id !== other) ?? members[0]
+          ).id
+        }
+      }
+    }
+    if (this.activeId === id) {
+      const nextId =
+        this.phase === 'bonus'
+          ? this.bonusPlayers[this.bonusPass]
+          : this.phase === 'steal'
+            ? members[0].id
+            : next.id
+      this.activeId = nextId
+      this.message = `${this.player(nextId).name} takes over this turn.`
+    }
   }
 
   act(id: string, action: MatchAction, now: number) {

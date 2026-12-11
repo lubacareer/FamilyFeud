@@ -8,9 +8,9 @@ Of 9,762 fan-transcribed records, 8,349 qualify and 1,413 are excluded. Another 
 
 The importer reads 8,782 training records and 980 development records. It checks the upstream omission list and keeps distinct prompts with four to eight distinct, nonempty answer labels, positive integer points, and a board total of at most 100. It cleans spacing and HTML entities, sorts answers by their recorded points, preserves source order on ties, and derives accepted alternatives from slash-separated text. It retains the original point values even when only some survey answers made the board.
 
-## Reproduction
-
 For the six curated surveys the importer gives each cluster a readable board label and retains the responses in that cluster as accepted guesses. Forty-six crowdsourced records are outside this selection.
+
+## Reproduction
 
 The server reads the checked-in bank locally. Rebuilding it requires Python 3 and about 7 MB of upstream data. Run these commands from the repository root.
 

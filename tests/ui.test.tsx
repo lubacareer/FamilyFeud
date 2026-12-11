@@ -47,4 +47,12 @@ describe('party screens', () => {
     expect(html).toContain('Your answer')
     expect(render({ ...room, match: { ...round, canGuess: false } })).not.toContain('Your answer')
   })
+
+  it('distinguishes a departed contestant from a disconnected player and shows occupied seats', () => {
+    const players = room.players.map((player, index) => ({ ...player, online: false, departed: index === 1 }))
+    const html = render({ ...room, room: { ...room.room, count: 1 }, players, match: round })
+    expect(html).toContain('Left match')
+    expect(html).toContain('Reconnecting')
+    expect(html).toContain('1/10')
+  })
 })

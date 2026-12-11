@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import type { Action, RoomListing, View } from './protocol'
 import { turnKey } from './protocol'
+import { observeServerTime } from './studioClock'
 
 const SESSION_KEY = 'survey-night.seat'
 
@@ -32,7 +33,8 @@ export function useParty() {
         /* The live connection still works. */
       }
     })
-    socket.on('view', (next: View | null) => {
+    socket.on('view', (next: View | null, serverNow?: number) => {
+      if (typeof serverNow === 'number') observeServerTime(serverNow)
       setView(next)
       setConnected(true)
     })

@@ -16,6 +16,8 @@ export interface Player {
   name: string
   team: Team
   online: boolean
+  /** A released seat remains in the match history for its name and earned points. */
+  departed?: boolean
 }
 
 export interface RoomListing {

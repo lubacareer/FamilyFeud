@@ -40,7 +40,7 @@ async function screenshot(page: Page, info: TestInfo, name: string) {
   await info.attach(name, { path, contentType: 'image/png' })
 }
 
-async function joinRoom(host: Page, guest: Page, mode: Mode) {
+async function joinRoom(host: Page, guest: Page, mode: Mode, byInvite = false) {
   const name = mode === 'families' ? 'Family night' : 'Friday head to head'
   const listed = mode === 'head-to-head'
   await button(host, 'Create a room').click()
@@ -58,10 +58,13 @@ async function joinRoom(host: Page, guest: Page, mode: Mode) {
   if (listed) await expect(publicList).toContainText(name)
   else await expect(publicList).not.toContainText(name)
 
-  await button(guest, 'Join with a code').click()
+  const roomCode = await code.innerText()
+  if (byInvite) await guest.goto('/?room=' + roomCode)
+  else await button(guest, 'Join with a code').click()
   const join = guest.getByRole('dialog')
   await join.getByLabel('Nickname').fill('Robin')
-  await join.getByLabel('Room code').fill(await code.innerText())
+  if (byInvite) await expect(join.getByLabel('Room code')).toHaveValue(roomCode)
+  else await join.getByLabel('Room code').fill(roomCode)
   await join.getByRole('button', { name: 'Join room' }).click()
   await expect(guest.getByTestId('room-code')).toHaveText(await code.innerText())
   await expect(button(host, 'Start game')).toBeEnabled()
@@ -90,6 +93,13 @@ async function strikeOut(page: Page) {
     if (i < 3) await expect(stage(page).getByLabel(i + ' strikes')).toBeVisible()
   }
 }
+
+test('leaving an invite link returns the guest to the lobby', async ({ party: { host, guest } }) => {
+  await joinRoom(host, guest, 'families', true)
+  await button(guest, 'Leave room').click()
+  await expect(guest.getByRole('heading', { name: 'Game Lobby' })).toBeVisible()
+  await expect(guest.getByRole('dialog')).toHaveCount(0)
+})
 
 test('individual boards stay private through refresh, three rounds and a rematch', async ({ party: { host, guest } }, info) => {
   await expect(button(host, 'Create a room')).toBeVisible()
@@ -187,7 +197,15 @@ test('two families resolve both steal outcomes and win Fast Money with one retur
         await expect(stage(host).getByRole('status')).toContainText('Duplicate answer')
         await expect(prompt(host)).toHaveText(q.prompt)
       }
-      await answer(host, q.answers[pass - 1].label)
+      if (pass === 1 && n === 0) {
+        const input = host.getByRole('textbox', { name: 'Your answer' })
+        await input.fill(q.answers[0].label)
+        await input.press('Enter')
+        await expect(stage(host)).toContainText('Pass 1 · Question 2 of 5')
+        await expect(input).toBeFocused()
+      } else {
+        await answer(host, q.answers[pass - 1].label)
+      }
       total += q.answers[pass - 1].points
     }
   }

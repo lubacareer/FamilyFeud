@@ -127,6 +127,11 @@ describe('live rooms over independent sockets', () => {
       .poll(() => states.get(second)?.hostId)
       .toBe(states.get(second)!.selfId)
     expect(states.get(second)?.match?.phase).toBe('faceoff')
+    await expect.poll(() => states.get(third)?.match?.canBuzz).toBe(true)
+    expect(
+      states.get(third)!.players.find((p) => p.name === 'Jo'),
+    ).toMatchObject({ departed: true, online: false })
+    expect(states.get(third)!.room.count).toBe(2)
     await send(third, { type: 'leave' })
     await expect.poll(() => states.get(second)?.match).toBeNull()
     expect((await send(host, { type: 'join', code, nickname: 'Jo' })).ok).toBe(

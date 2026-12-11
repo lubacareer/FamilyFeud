@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Action, MatchView, Phase, View } from '../shared/protocol'
 import { Icon, teamNames } from './ui'
+import { studioNow } from '../shared/studioClock'
 
 const phaseNames: Record<Phase, string> = {
   guess: 'Survey board', faceoff: 'Face-off', 'play-pass': 'Play or pass', turn: 'Survey board',
@@ -8,12 +9,12 @@ const phaseNames: Record<Phase, string> = {
 }
 
 function Clock({ deadline }: { deadline: number }) {
-  const [now, setNow] = useState(Date.now)
+  const [, redraw] = useState(0)
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 250)
+    const id = window.setInterval(() => redraw(tick => tick + 1), 250)
     return () => window.clearInterval(id)
   }, [])
-  const seconds = Math.max(0, Math.ceil((deadline - now) / 1000))
+  const seconds = Math.max(0, Math.ceil((deadline - studioNow()) / 1000))
   return <span className={`clock ${seconds <= 5 ? 'urgent' : ''}`} role="timer" aria-label={`${seconds} seconds remaining`}>{seconds}<small>s</small></span>
 }
 
@@ -78,7 +79,7 @@ export default function Game({ view, match, act }: { view: View; match: MatchVie
     <div className="action-desk">
       {active && <span className="overline">{active.id === view.selfId ? 'Your turn' : `${active.name} is up`}</span>}
       <p role="status" aria-live="polite">{match.message}</p>
-      <AnswerControls key={`${match.round}-${match.phase}-${match.bonus?.index ?? ''}`} match={match} act={act} />
+      <AnswerControls key={`${match.round}-${match.phase}-${match.bonus?.pass ?? ''}`} match={match} act={act} />
     </div>
   </section>
 }

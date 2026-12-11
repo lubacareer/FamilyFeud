@@ -40,6 +40,30 @@ function reachBonus(match: Match) {
 }
 
 describe('individual match', () => {
+  it('releases a departed seat immediately, preserves scored answers and ranks the remaining players', () => {
+    const local = seats.slice(0, 3).map((p) => ({ ...p }))
+    const game = new Match('head-to-head', local, cards, 0)
+    game.act('g1', { type: 'guess', text: 'Answer 0' }, 0)
+    for (let round = 0; round < 3; round++) {
+      for (const id of ['b1', 'g2']) {
+        for (let i = 0; i < 3; i++)
+          game.act(id, { type: 'guess', text: 'unknown' }, 0)
+      }
+      if (round === 0) {
+        expect(game.view('b1', 0).phase).toBe('guess')
+        game.depart('g1', 0)
+      }
+      expect(game.view('b1', 0)).toMatchObject({
+        phase: 'reveal',
+        scores: { g1: 40 },
+      })
+      game.act('b1', { type: 'advance' }, 0)
+    }
+    expect(game.view('b1', 0)).toMatchObject({
+      phase: 'finished',
+      winners: ['b1', 'g2'],
+    })
+  })
   it('keeps boards and guesses private, scores ranked answers once, and shares first place', () => {
     const game = new Match('head-to-head', seats.slice(0, 2), cards, 0)
     for (let n = 1; n <= 3; n++) {
@@ -88,6 +112,52 @@ describe('individual match', () => {
 })
 
 describe('family match', () => {
+  it('hands an active or reserved role to a teammate when a seat permanently leaves', () => {
+    const game = new Match(
+      'families',
+      seats.map((p) => ({ ...p })),
+      cards,
+      0,
+    )
+    game.act('g1', { type: 'buzz' }, 0)
+    game.depart('g1', 100)
+    expect(game.view('g2', 100)).toMatchObject({
+      canGuess: true,
+      deadline: 15_000,
+    })
+    game.act('g2', { type: 'guess', text: 'Answer 0' }, 100)
+    game.act('g2', { type: 'choice', play: false }, 100)
+    expect(game.view('b1', 100).canGuess).toBe(true)
+    game.depart('b1', 200)
+    expect(game.view('b2', 200)).toMatchObject({
+      canGuess: true,
+      deadline: 20_100,
+      strikes: 0,
+    })
+  })
+
+  it('lets the remaining teammate finish an interrupted bonus under the original clock', () => {
+    const game = new Match(
+      'families',
+      seats.map((p) => ({ ...p })),
+      cards,
+      0,
+    )
+    reachBonus(game)
+    game.act('g1', { type: 'guess', text: 'Answer 0' }, 0)
+    game.depart('g1', 1)
+    expect(game.view('g2', 1)).toMatchObject({
+      canGuess: true,
+      deadline: 30_000,
+      bonus: { pass: 1, index: 1 },
+    })
+    game.tick(30_000)
+    expect(game.view('g2', 30_000)).toMatchObject({
+      canGuess: true,
+      deadline: 65_000,
+      bonus: { pass: 2, index: 0 },
+    })
+  })
   it('gives a tied top answer immediate control and gives equal lower values to the first buzzer', () => {
     const ties = cards.map((q) => ({
       ...q,

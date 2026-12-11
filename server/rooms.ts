@@ -126,7 +126,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         messages: room.messages,
         match: room.match?.view(player.id, now) ?? null,
       }
-      session.socket.emit('view', view)
+      session.socket.emit('view', view, now)
     }
     clearTimeout(room.timer)
     const deadline = room.match?.view(room.host, now).deadline
@@ -169,6 +169,8 @@ export function attachParty(http: HttpServer, deck: Question[]) {
           name: 'Studio',
           text: 'A player left the match. The room is open for a new game.',
         })
+      } else if (room.match) {
+        room.match.depart(session.id, Date.now())
       }
       publish(room)
     }
