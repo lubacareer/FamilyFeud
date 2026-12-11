@@ -47,6 +47,20 @@ function mount() {
 }
 
 describe('party client action delivery', () => {
+  it('clears the reconnect notice on a view while preserving ordinary action errors', () => {
+    const { socket, act, event } = mount()
+    socket.connected = false
+    act({ type: 'leave' })
+    const reconnect = harness.setState.mock.lastCall![0]
+    harness.setState.mockClear()
+    event('view', null)
+    const update = harness.setState.mock.calls.find(
+      ([arg]) => typeof arg === 'function',
+    )?.[0]
+    expect(update).toBeTypeOf('function')
+    expect(update(reconnect)).toBe('')
+    expect(update('Incorrect room code.')).toBe('Incorrect room code.')
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })

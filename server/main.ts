@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { attachParty } from './rooms'
 import { loadQuestions } from './questions'
+import { devFileDeny } from './devFiles'
 
 const app = express()
 const http = createServer(app)
@@ -25,17 +26,7 @@ if (production) {
       middlewareMode: true,
       hmr: { server: http },
       fs: {
-        deny: [
-          '.env',
-          '.env.*',
-          '**/.git/**',
-          '**/data/**',
-          '**/server/**',
-          '**/tests/**',
-          '**/scripts/**',
-          '**/*.pem',
-          '**/*.crt',
-        ],
+        deny: devFileDeny(fileURLToPath(new URL('../', import.meta.url))),
       },
     },
   })

@@ -62,6 +62,13 @@ export function Standings({ view, match }: { view: View; match: MatchView }) {
   })}</ol>
 }
 
+function rematchLabel(view: View) {
+  if (view.room.solo) return 'Play again'
+  const members = view.players.filter(player => !player.departed)
+  const missingFamily = view.room.mode === 'families' && new Set(members.map(player => player.team)).size < 2
+  return members.length < 2 || missingFamily ? 'Reopen room' : 'Play again'
+}
+
 export default function Game({ view, match, act }: { view: View; match: MatchView; act: (action: Action) => void }) {
   const active = view.players.find(p => p.id === match.activeId)
   if (match.phase === 'finished') return <section className="panel final-stage" data-testid="match-stage" data-phase={match.phase} data-round={match.round}>
@@ -70,7 +77,7 @@ export default function Game({ view, match, act }: { view: View; match: MatchVie
     <p role="status">{match.message}</p>
     <Standings view={view} match={match} />
     {match.bonus && <BonusResults bonus={match.bonus} />}
-    {view.hostId === view.selfId && <button className="button gold" onClick={() => act({ type: 'rematch' })}>Play again<Icon name="arrow" /></button>}
+    {view.hostId === view.selfId && <button className="button gold" onClick={() => act({ type: 'rematch' })}>{rematchLabel(view)}<Icon name="arrow" /></button>}
   </section>
 
   return <section className="panel game-panel" data-testid="match-stage" data-phase={match.phase} data-round={match.round}>

@@ -124,11 +124,16 @@ describe('live rooms over independent sockets', () => {
     const code = states.get(host)!.room.code
     await send(peer, { type: 'join', code, nickname: 'Bo' })
     expect(await send(host, { type: 'start' })).toMatchObject({ ok: true })
+    await expect.poll(() => states.get(host)?.match?.phase).toBe('guess')
+    const opponentUpdate = new Promise<View>(resolve => host.once('view', resolve))
     expect(await send(peer, { type: 'guess', text: 'moon' })).toMatchObject({
       ok: true,
     })
-    expect(JSON.stringify(states.get(host))).not.toMatch(/moon|aliases|token/i)
+    const opponentView = await opponentUpdate
+    expect(opponentView.match?.board).toEqual([null, null, null, null])
+    expect(JSON.stringify(opponentView)).not.toMatch(/moon|aliases|token/i)
     const before = states.get(peer)!
+    expect(before.match?.board[1]).toEqual({ label: 'Moon', points: 30 })
     const token = tokens.get(peer)
     peer.disconnect()
     const back = await guest(token)
@@ -168,6 +173,61 @@ describe('live rooms over independent sockets', () => {
       true,
     )
   })
+  it.each(['bonus', 'bonus-reveal'] as const)('finishes Fast Money when the losing family leaves during %s and reopens for new opponents', async departurePhase => {
+    const loser = await guest()
+    const winner = await guest()
+    await send(loser, create(true))
+    const code = states.get(loser)!.room.code
+    await send(winner, { type: 'join', code, nickname: 'Sam' })
+    await send(loser, { type: 'start' })
+    for (let round = 1; round <= 3; round++) {
+      await send(winner, { type: 'buzz' })
+      await send(winner, { type: 'guess', text: 'Sun' })
+      await send(winner, { type: 'choice', play: false })
+      for (let miss = 0; miss < 3; miss++) await send(loser, { type: 'guess', text: 'unranked' })
+      await send(winner, { type: 'guess', text: 'Moon' })
+      await send(loser, { type: 'advance' })
+    }
+    await expect.poll(() => states.get(winner)?.match?.phase).toBe('bonus')
+    async function leaveDuring(phase: typeof departurePhase) {
+      if (departurePhase !== phase) return
+      expect((await send(loser, { type: 'leave' })).ok).toBe(true)
+      await expect.poll(() => states.get(winner)?.room.count).toBe(1)
+      expect(states.get(winner)?.match?.phase).toBe(phase)
+      expect(states.get(winner)?.players.find(p => p.name === 'Jo')?.departed).toBe(true)
+    }
+    await leaveDuring('bonus')
+    for (const label of ['Sun', 'Moon']) {
+      for (let i = 0; i < 5; i++)
+        expect((await send(winner, { type: 'guess', text: label })).ok).toBe(true)
+    }
+    await leaveDuring('bonus-reveal')
+    expect((await send(winner, { type: 'advance' })).ok).toBe(true)
+    expect(states.get(winner)?.match).toMatchObject({ phase: 'finished', winners: ['blue'], bonus: { total: 350 } })
+    expect((await send(winner, { type: 'rematch' })).ok).toBe(true)
+    expect(states.get(winner)).toMatchObject({ match: null, room: { code, playing: false, count: 1 } })
+    expect((await send(loser, { type: 'join', code, nickname: 'Jo' })).ok).toBe(true)
+    expect((await send(winner, { type: 'start' })).ok).toBe(true)
+    expect(states.get(winner)?.match?.phase).toBe('faceoff')
+  })
+
+  it('counts Studio notices and chat messages toward the same fifty-entry history', async () => {
+    const host = await guest()
+    const peer = await guest()
+    await send(host, create(true))
+    await send(peer, { type: 'join', code: states.get(host)!.room.code, nickname: 'Sol' })
+    for (let i = 0; i < 50; i++) {
+      expect((await send(i % 2 === 0 ? host : peer, { type: 'chat', text: 'Post ' + i })).ok).toBe(true)
+    }
+    await send(host, { type: 'start' })
+    await send(peer, { type: 'leave' })
+    await expect.poll(() => states.get(host)?.match).toBeNull()
+    const messages = states.get(host)!.messages
+    expect(messages.at(-1)?.name).toBe('Studio')
+    expect(messages).toHaveLength(50)
+    expect(messages[0].text).toBe('Post 1')
+  })
+
   it('declines an input submitted from an earlier turn', async () => {
     const host = await guest()
     const peer = await guest()

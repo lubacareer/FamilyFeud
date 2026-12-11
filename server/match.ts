@@ -82,6 +82,7 @@ export class Match {
   private board: Board = emptyBoard()
   private activeCard: Question
   private phase: Phase = 'guess'
+  private turnRevision = 0
   private round = 1
   private multiplier = 1
   private deadline: number | null = null
@@ -160,6 +161,7 @@ export class Match {
     activeId: string | null = null,
   ) {
     this.phase = phase
+    this.turnRevision++
     this.activeId = activeId
     this.deadline = now + duration
   }
@@ -354,8 +356,6 @@ export class Match {
       this.winners = [this.scores.gold > this.scores.blue ? 'gold' : 'blue']
     }
     if (this.winners.length) {
-      const members = this.familySeats(this.winners[0] as Team)
-      this.bonusPlayers = [members[0].id, (members[1] ?? members[0]).id]
       this.startBonusPass(0, now)
       return
     }
@@ -372,6 +372,10 @@ export class Match {
   }
 
   private startBonusPass(pass: number, now: number) {
+    const members = this.familySeats(this.winners[0] as Team)
+    const contestant =
+      members.find((p) => p.id !== this.bonusPlayers[0]) ?? members[0]
+    this.bonusPlayers[pass] = contestant.id
     this.bonusPass = pass
     this.bonusIndex = 0
     this.message = `Bonus player ${pass + 1}, answer all five surveys!`
@@ -476,10 +480,12 @@ export class Match {
       if (this.phase === 'guess') this.checkIndividualCompletion(now)
       return
     }
+    // The opposing family has no further role once the winners start Fast Money.
+    if (this.bonusPlayers.length && !this.winners.includes(player.team)) return
 
     const members = this.familySeats(player.team)
     if (!members.length) {
-      this.winners = [opponent(player.team)]
+      if (!this.winners.length) this.winners = [opponent(player.team)]
       this.finish('One family has left the match.')
       return
     }
@@ -586,6 +592,7 @@ export class Match {
     const active = this.activeId === id && player.online
     return {
       phase: this.phase,
+      turnRevision: this.turnRevision,
       round: this.round,
       multiplier: this.multiplier,
       prompt: isBonus

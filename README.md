@@ -43,4 +43,4 @@ npx playwright install chromium --only-shell
 npm run test:e2e
 ```
 
-The importer tests use Python 3. The browser tests start their own production server on port 4173 and use separate browser contexts for the players.
+The importer tests run through the `python` command. Check that `python --version` reports Python 3 before running `npm run test:data`. If your system provides only `python3`, run `python3 -m unittest discover -s scripts -p 'test_*.py'` directly. The browser tests start their own production server on port 4173 and use separate browser contexts for the players.

@@ -15,6 +15,7 @@ const MAX_ROOMS = 256
 const MAX_SESSIONS = 1024
 const ACTION_HISTORY = 384 // More than ten seconds at the per-connection action limit.
 const LOBBY_UPDATE_MS = 100
+const MESSAGE_HISTORY = 50
 type Timer = ReturnType<typeof setTimeout>
 type Session = {
   id: string
@@ -122,6 +123,23 @@ function listing(room: Room): RoomListing {
     count: room.members.length + (room.bot ? 1 : 0),
     playing: !!room.match,
   }
+}
+
+function hasOpponents(room: Room): boolean {
+  return !!room.bot || (room.members.length >= 2 &&
+    (room.info.mode !== 'families' ||
+      new Set(room.members.map(({ player }) => player.team)).size === 2))
+}
+
+function postMessage(room: Room, name: string, text: string) {
+  room.messages.push({ id: randomUUID(), name, text })
+  if (room.messages.length > MESSAGE_HISTORY) room.messages.shift()
+}
+
+function reopenRoom(room: Room, message: string) {
+  room.match = undefined
+  room.roster = undefined
+  postMessage(room, 'Studio', message)
 }
 
 export function attachParty(http: HttpServer, deck: Question[]) {
@@ -249,20 +267,17 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         room.host = (
           room.members.find((m) => m.player.online) ?? room.members[0]
         ).player.id
-      const hasOpponents =
-        room.members.length >= 2 &&
-        (room.info.mode !== 'families' ||
-          new Set(room.members.map((m) => m.player.team)).size === 2)
-      if (room.match && !hasOpponents) {
-        room.match = undefined
-        room.roster = undefined
-        room.messages.push({
-          id: randomUUID(),
-          name: 'Studio',
-          text: 'A player left the match. The room is open for a new game.',
-        })
-      } else if (room.match) {
-        room.match.depart(session.id, Date.now())
+      if (room.match) {
+        const now = Date.now()
+        const state = room.match.view(room.host, now)
+        const winnerCanFinishBonus = state.bonus && room.members.some(
+          ({ player }) => state.winners.includes(player.team),
+        )
+        if (hasOpponents(room) || winnerCanFinishBonus || state.phase === 'finished') {
+          room.match.depart(session.id, now)
+        } else {
+          reopenRoom(room, 'A player left the match. The room is open for a new game.')
+        }
       }
       publish(room)
     }
@@ -387,8 +402,7 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         break
       case 'chat':
         if (!room.info.chat) throw new Error('Chat is disabled in this room.')
-        room.messages.push({ id: randomUUID(), name: me.name, text: a.text })
-        room.messages = room.messages.slice(-50)
+        postMessage(room, me.name, a.text)
         break
       case 'start':
       case 'rematch': {
@@ -397,7 +411,11 @@ export function attachParty(http: HttpServer, deck: Question[]) {
         const phase = room.match?.view(me.id, Date.now()).phase
         if (a.type === 'rematch' ? phase !== 'finished' : !!phase)
           throw new Error('The room is already playing.')
-        startMatch(room, room.bot?.player)
+        if (a.type === 'rematch' && !hasOpponents(room)) {
+          reopenRoom(room, 'The room is open for new opponents.')
+        } else {
+          startMatch(room, room.bot?.player)
+        }
         lobby()
         break
       }
@@ -431,6 +449,9 @@ export function attachParty(http: HttpServer, deck: Question[]) {
       : { id: randomUUID(), completed: new Set() }
     sessions.set(token, session)
     session.socket = socket
+    socket.once('clock', (ack: unknown) => {
+      if (typeof ack === 'function') ack(Date.now())
+    })
     clearTimeout(session.expiry)
     socket.emit('session', token)
     socket.emit('lobby', publicRooms())

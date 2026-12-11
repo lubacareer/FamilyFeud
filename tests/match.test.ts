@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Match } from '../server/match'
 import type { Question } from '../server/questions'
 import type { Player } from '../shared/protocol'
+import { turnKey } from '../shared/protocol'
 
 const seats: Player[] = [
   { id: 'g1', team: 'gold', name: 'Gold 1', online: true },
@@ -112,6 +113,60 @@ describe('individual match', () => {
 })
 
 describe('family match', () => {
+  it('issues different turn keys for consecutive single-player turns in the same millisecond', () => {
+    const game = new Match('families', seats.slice(0, 2), cards, 0)
+    game.act('g1', { type: 'buzz' }, 0)
+    game.act('g1', { type: 'guess', text: 'Answer 0' }, 0)
+    game.act('g1', { type: 'choice', play: true }, 0)
+    const before = game.view('g1', 0)
+    game.act('g1', { type: 'guess', text: 'Answer 1' }, 0)
+    const after = game.view('g1', 0)
+    expect(after).toMatchObject({
+      phase: before.phase,
+      activeId: before.activeId,
+      deadline: before.deadline,
+    })
+    expect(turnKey(after)).not.toBe(turnKey(before))
+    expect(turnKey(game.view('b1', 0))).toBe(turnKey(after))
+  })
+
+  it('picks a second bonus player who reconnects before that pass starts', () => {
+    const roster = seats.map((p) => ({ ...p }))
+    roster.find((p) => p.id === 'g2')!.online = false
+    const game = new Match('families', roster, cards, 0)
+    reachBonus(game)
+    roster.find((p) => p.id === 'g2')!.online = true
+    for (let i = 0; i < 5; i++) game.act('g1', { type: 'skip' }, 100)
+    expect(game.view('g2', 100)).toMatchObject({
+      canGuess: true,
+      activeId: 'g2',
+      deadline: 35_100,
+      bonus: { pass: 2 },
+    })
+  })
+
+  it.each(['bonus', 'bonus-reveal'] as const)(
+    'keeps winning-family results when the last opposing seat leaves during %s',
+    (phase) => {
+      const game = new Match(
+        'families',
+        seats.slice(0, 2).map((p) => ({ ...p })),
+        cards,
+        0,
+      )
+      reachBonus(game)
+      const now = phase === 'bonus' ? 0 : 65_000
+      const before = game.view('g1', now)
+      expect(before.phase).toBe(phase)
+      game.depart('b1', now)
+      expect(game.view('g1', now)).toEqual(before)
+      game.tick(73_000)
+      expect(game.view('g1', 73_000)).toMatchObject({
+        phase: 'finished',
+        winners: ['gold'],
+      })
+    },
+  )
   it('hands an active or reserved role to a teammate when a seat permanently leaves', () => {
     const game = new Match(
       'families',

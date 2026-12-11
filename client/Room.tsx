@@ -5,6 +5,22 @@ import { Icon, Modal, modeNames, ModeIcon, teamNames } from './ui'
 
 type RoomProps = { view: View; act: (action: Action) => void }
 
+export function LeaveDialog({ connected, solo, onStay, onLeave }: {
+  connected: boolean
+  solo: boolean
+  onStay: () => void
+  onLeave: () => void
+}) {
+  return <Modal title="Leave this match?" onClose={onStay}>
+    <p>{solo ? 'Your solo game will end.' : 'Your seat will be released. If too few players remain, everyone returns to the waiting room.'}</p>
+    {!connected && <p className="error" role="status">Reconnecting to the room…</p>}
+    <div className="actions">
+      <button className="button gold" onClick={onStay}>Stay and play</button>
+      <button className="button plain" onClick={onLeave} disabled={!connected}>Leave match</button>
+    </div>
+  </Modal>
+}
+
 function Chat({ view, act }: RoomProps) {
   const scroll = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -80,7 +96,7 @@ export default function Room({ view, act, error, connected }: RoomProps & { erro
   return <main className="shell room-screen">
     <div className="room-banner"><div className="room-name"><ModeIcon mode={view.room.mode} /><section><span className="overline">{view.room.solo ? 'Solo · ' : ''}{modeNames[view.room.mode]}</span><h1>{view.room.name}</h1></section></div>
       <div className="room-tools">{!view.room.solo && <><span>Room code <strong data-testid="room-code">{view.room.code}</strong></span><button className="button plain compact" onClick={share}>{copied ? 'Link copied' : 'Copy invite link'}</button></>}
-      <button className="text-btn" onClick={() => view.match && view.match.phase !== 'finished' ? setConfirmLeave(true) : act({ type: 'leave' })}>Leave room</button></div>
+      <button className="text-btn" disabled={!connected} onClick={() => view.match && view.match.phase !== 'finished' ? setConfirmLeave(true) : act({ type: 'leave' })}>Leave room</button></div>
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!connected && <p className="error" role="status">Reconnecting to the room…</p>}
@@ -92,6 +108,6 @@ export default function Room({ view, act, error, connected }: RoomProps & { erro
       </aside>
     </fieldset>
     {invite && <Modal title="Invite players" onClose={() => setInvite('')}><label className="share-label">Share this link<input readOnly value={invite} onFocus={e => e.target.select()} /></label></Modal>}
-    {confirmLeave && <Modal title="Leave this match?" onClose={() => setConfirmLeave(false)}><p>{view.room.solo ? 'Your solo game will end.' : 'Your seat will be released. If too few players remain, everyone returns to the waiting room.'}</p><div className="actions"><button className="button gold" onClick={() => setConfirmLeave(false)}>Stay and play</button><button className="button plain" onClick={() => act({ type: 'leave' })}>Leave match</button></div></Modal>}
+    {confirmLeave && <LeaveDialog connected={connected} solo={!!view.room.solo} onStay={() => setConfirmLeave(false)} onLeave={() => act({ type: 'leave' })} />}
   </main>
 }

@@ -35,6 +35,7 @@ export interface RoomListing {
 
 export interface MatchView {
   phase: Phase
+  turnRevision: number
   round: number
   multiplier: number
   prompt: string
@@ -78,6 +79,7 @@ export interface View {
 export function turnKey(match: MatchView): string {
   return [
     match.phase,
+    match.turnRevision,
     match.round,
     match.deadline,
     match.activeId,

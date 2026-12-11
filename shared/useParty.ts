@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import type { Action, RoomListing, View } from './protocol'
 import { turnKey } from './protocol'
-import { observeServerTime } from './studioClock'
+import { observeServerTime, resetStudioClock } from './studioClock'
 
 const SESSION_KEY = 'survey-night.seat'
 const ACK_TIMEOUT_MS = 5000
+const RECONNECT_NOTICE = 'Reconnecting to the studio. Try again in a moment.'
 
 function newRequestId() {
   const bytes = crypto.getRandomValues(new Uint8Array(16))
@@ -36,6 +37,24 @@ export function useParty() {
       },
     })
     socketRef.current = socket
+    socket.on('connect', () => {
+      resetStudioClock()
+      const connection = socket.id
+      const sentAt = performance.now()
+      socket
+        .timeout(ACK_TIMEOUT_MS)
+        .emit('clock', (err: Error | null, epoch?: number) => {
+          if (
+            !err &&
+            socket.connected &&
+            socket.id === connection &&
+            socketRef.current === socket &&
+            typeof epoch === 'number'
+          ) {
+            observeServerTime(epoch, sentAt)
+          }
+        })
+    })
     socket.on('session', (token: string) => {
       tokenRef.current = token
       try {
@@ -53,6 +72,7 @@ export function useParty() {
       if (typeof serverNow === 'number') observeServerTime(serverNow)
       setView(next)
       setConnected(true)
+      setError((current) => (current === RECONNECT_NOTICE ? '' : current))
     })
     socket.on('lobby', setLobby)
     socket.on('disconnect', () => setConnected(false))
@@ -68,7 +88,7 @@ export function useParty() {
     (action: Action) => {
       const socket = socketRef.current
       if (!socket?.connected) {
-        setError('Reconnecting to the studio. Try again in a moment.')
+        setError(RECONNECT_NOTICE)
         return
       }
       setError('')
@@ -96,9 +116,7 @@ export function useParty() {
               )
                 return
               if (!socket.connected) {
-                setError(
-                  'Reconnecting to the studio. Check the board before trying again.',
-                )
+                setError(RECONNECT_NOTICE)
                 return
               }
               if (socket.id !== connectionId) return
